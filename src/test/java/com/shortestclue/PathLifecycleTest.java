@@ -286,4 +286,12 @@ public class PathLifecycleTest
 		tickWith(SPECTRES);
 		verify(shortestPath, times(3)).query(any(), any(), any(), any());
 	}
+
+	@Test
+	public void kingBlackDragonKeyStepMayPathThroughTheWilderness()
+	{
+		String step = "Scattered coins and gems fill the floor. The chest you seek is in the north east.";
+		tickWith(CrypticClue.forText(step));
+		verify(shortestPath).requestPath(PLAYER, KeySteps.STEPS.get(step).npcLocations, List.of(), true);
+	}
 }

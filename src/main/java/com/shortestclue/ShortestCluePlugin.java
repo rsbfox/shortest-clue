@@ -150,6 +150,7 @@ public class ShortestCluePlugin extends Plugin
 		Set<Integer> carried = itemIds(client.getItemContainer(InventoryID.WORN), client.getItemContainer(InventoryID.INV));
 		KillSteps.KillStep killStep = killSteps.current(clue, carried);
 		killOutlines.show(killStep == null ? Set.of() : killStep.npcIds);
+		KeySteps.KeyStep keyStep = KeySteps.current(clue, carried);
 
 		if (clue == null)
 		{
@@ -166,8 +167,7 @@ public class ShortestCluePlugin extends Plugin
 		final Set<WorldPoint> newDests;
 		try
 		{
-			newDests = killStep != null && !killStep.places.isEmpty() ? killStep.places
-				: ClueDestinations.forClue(clue, clueScrollPlugin());
+			newDests = destinations(clue, killStep, keyStep);
 			this.lastFailedClue = null;
 		}
 		catch (Exception e)
@@ -196,6 +196,18 @@ public class ShortestCluePlugin extends Plugin
 			pathTo(newDests, requiredItems);
 		}
 		askAbout(itemsToBring);
+	}
+
+	/** Where the clue step goes now. */
+	private Set<WorldPoint> destinations(ClueScroll clue, KillSteps.KillStep killStep, KeySteps.KeyStep keyStep)
+	{
+		if (keyStep != null)
+		{
+			// Get the key first; once it is picked up, the path goes on to the chest
+			return keyStep.npcLocations;
+		}
+		return killStep != null && !killStep.places.isEmpty() ? killStep.places
+			: ClueDestinations.forClue(clue, clueScrollPlugin());
 	}
 
 	/** What the clue step needs and the player doesn't carry, as groups of which any one item will do. */
@@ -251,7 +263,7 @@ public class ShortestCluePlugin extends Plugin
 		this.currentDests = new HashSet<>(targets);
 		this.currentRequiredItems = List.copyOf(requiredItems);
 		shortestPath.requestPath(client.getLocalPlayer().getWorldLocation(), targets, requiredItems,
-			ClueDestinations.requiresWilderness(targets));
+			ClueDestinations.requiresWilderness(targets) || targets.contains(KeySteps.KING_BLACK_DRAGON));
 	}
 
 	@Subscribe
