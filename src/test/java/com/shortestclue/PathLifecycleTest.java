@@ -32,6 +32,9 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.NpcID;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.PluginManager;
@@ -42,6 +45,7 @@ import net.runelite.client.plugins.cluescrolls.clues.CoordinateClue;
 import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
 import net.runelite.client.plugins.cluescrolls.clues.FaloTheBardClue;
 import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
+import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 import org.junit.Before;
@@ -88,6 +92,11 @@ public class PathLifecycleTest
 			binder.bind(KillOutlines.class).toInstance(killOutlines);
 			binder.bind(ItemManager.class).toInstance(mock(ItemManager.class));
 			binder.bind(WorldMapPointManager.class).toInstance(worldMap);
+			binder.bind(ClientThread.class).toInstance(mock(ClientThread.class));
+			binder.bind(ConfigManager.class).toInstance(mock(ConfigManager.class));
+			binder.bind(EventBus.class).toInstance(mock(EventBus.class));
+			binder.bind(OverlayManager.class).toInstance(mock(OverlayManager.class));
+			binder.bind(StashOverlay.class).toInstance(mock(StashOverlay.class));
 		}).getInstance(ShortestCluePlugin.class);
 	}
 
