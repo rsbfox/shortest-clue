@@ -36,6 +36,7 @@ import net.runelite.client.plugins.cluescrolls.ClueScrollPlugin;
 import net.runelite.client.plugins.cluescrolls.ClueScrollService;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.EmoteClue;
+import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 
@@ -91,6 +92,9 @@ public class ShortestCluePlugin extends Plugin
 
 	@Inject
 	private StashOverlay stashOverlay;
+
+	@Inject
+	private StashReturn stashReturn;
 
 	private final KillSteps killSteps = new KillSteps();
 
@@ -152,9 +156,14 @@ public class ShortestCluePlugin extends Plugin
 	protected void startUp()
 	{
 		eventBus.register(stashUnits);
+		eventBus.register(stashReturn);
 		overlayManager.add(stashOverlay);
 		killOutlines.startUp();
-		clientThread.invoke(stashUnits::load);
+		clientThread.invoke(() ->
+		{
+			stashUnits.load();
+			stashReturn.load();
+		});
 	}
 
 	@Subscribe
@@ -178,6 +187,7 @@ public class ShortestCluePlugin extends Plugin
 		killOutlines.shutDown();
 		showKeyOnMap(null);
 		eventBus.unregister(stashUnits);
+		eventBus.unregister(stashReturn);
 		overlayManager.remove(stashOverlay);
 		stashUnknown = false;
 	}
@@ -208,6 +218,18 @@ public class ShortestCluePlugin extends Plugin
 		showKeyOnMap(keyStep);
 		stashUnknown = config.requireItems() && config.askStashCheck() && clue instanceof EmoteClue
 			&& stashUnits.isUnknown(((EmoteClue) clue).getStashUnit());
+
+		// The items taken out of a STASH unit for the last step go back in first
+		STASHUnit putBack = stashReturn.update(clue);
+		if (putBack != null)
+		{
+			Set<WorldPoint> unitTiles = new HashSet<>(Arrays.asList(putBack.getWorldPoints()));
+			if (!unitTiles.equals(this.currentDests) || !List.of().equals(this.currentRequiredItems))
+			{
+				pathTo(unitTiles, List.of(), false);
+			}
+			return;
+		}
 
 		if (clue == null)
 		{

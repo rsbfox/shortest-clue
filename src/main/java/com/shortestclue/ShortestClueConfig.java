@@ -33,13 +33,26 @@ public interface ShortestClueConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "remindStashPutBack",
+		name = "Remind to put STASH items back",
+		description = "After you take an emote clue's items out of its<br>"
+			+ "STASH unit, paths back to put them away.<br>"
+			+ "Teleporting, going far or a new clue skips it.",
+		position = 2
+	)
+	default boolean remindStashPutBack()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "askStashCheck",
 		name = "Watson reminder",
 		description = "Shows a box asking you to read the STASH<br>"
 			+ "chart (or Watson's noticeboard) when it isn't<br>"
 			+ "known whether a STASH unit holds the items.<br>"
 			+ "Needs Require items.",
-		position = 2
+		position = 3
 	)
 	default boolean askStashCheck()
 	{

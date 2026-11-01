@@ -10,6 +10,7 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -20,12 +21,14 @@ import java.util.Map;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.EnumComposition;
+import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.Player;
 import net.runelite.api.ScriptEvent;
 import net.runelite.api.ScriptID;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ChatMessage;
+import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.callback.ClientThread;
@@ -45,8 +48,9 @@ public class StashUnitsTest
 	private final Client client = mock(Client.class);
 	private final ClientThread clientThread = mock(ClientThread.class);
 	private final ConfigManager configManager = mock(ConfigManager.class);
+	private final StashReturn stashReturn = mock(StashReturn.class);
 	private final StashUnits units =
-		new StashUnits(client, clientThread, configManager, new Gson());
+		new StashUnits(client, clientThread, configManager, new Gson(), stashReturn);
 
 	/** What the game's check answers for each unit: built, filled. Other units aren't built. */
 	private final Map<Integer, int[]> game = new HashMap<>();
@@ -164,11 +168,47 @@ public class StashUnitsTest
 		message(ChatMessageType.SPAM, StashUnits.DEPOSITED);
 		assertTrue(units.isFilled(UNIT));
 
+		// Dropping, eating or picking something up next to the unit tells nothing
+		carry(new Item(1, 1));
+		units.onGameTick(new GameTick());
+		carry();
+		units.onGameTick(new GameTick());
+		assertTrue(units.isFilled(UNIT));
 		message(ChatMessageType.PUBLICCHAT, StashUnits.WITHDREW);
 		assertTrue("someone saying it", units.isFilled(UNIT));
 
 		message(ChatMessageType.GAMEMESSAGE, StashUnits.WITHDREW);
 		assertFalse(units.isFilled(UNIT));
+	}
+
+	@Test
+	public void itemsTakenOutAreToBePutBack()
+	{
+		standAt(UNIT.getWorldPoints()[0]);
+		carry(new Item(995, 5));
+		units.onGameTick(new GameTick());
+		message(ChatMessageType.GAMEMESSAGE, StashUnits.WITHDREW);
+		carry(new Item(995, 5), new Item(1949, 1));
+		units.onGameTick(new GameTick());
+		verify(stashReturn).tookOut(UNIT, Map.of(1949, 1));
+
+		// Only those: a later pickup isn't the unit's
+		carry(new Item(995, 5), new Item(1949, 1), new Item(526, 1));
+		units.onGameTick(new GameTick());
+		verify(stashReturn, times(1)).tookOut(any(), any());
+	}
+
+	@Test
+	public void itemsTakenOutMayComeATickAfterTheMessage()
+	{
+		standAt(UNIT.getWorldPoints()[0]);
+		carry();
+		message(ChatMessageType.GAMEMESSAGE, StashUnits.WITHDREW);
+		units.onGameTick(new GameTick());
+		when(client.getTickCount()).thenReturn(1);
+		carry(new Item(1949, 1));
+		units.onGameTick(new GameTick());
+		verify(stashReturn).tookOut(UNIT, Map.of(1949, 1));
 	}
 
 	@Test
@@ -189,6 +229,13 @@ public class StashUnitsTest
 		Player player = mock(Player.class);
 		when(player.getWorldLocation()).thenReturn(point);
 		when(client.getLocalPlayer()).thenReturn(player);
+	}
+
+	private void carry(Item... items)
+	{
+		ItemContainer inventory = mock(ItemContainer.class);
+		when(inventory.getItems()).thenReturn(items);
+		when(client.getItemContainer(InventoryID.INV)).thenReturn(inventory);
 	}
 
 	private void message(ChatMessageType type, String text)
