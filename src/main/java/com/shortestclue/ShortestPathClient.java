@@ -37,20 +37,50 @@ class ShortestPathClient
 	 */
 	void requestPath(WorldPoint start, Set<WorldPoint> targets, List<Set<Integer>> requiredItems, boolean wildernessRequired)
 	{
-		// Only the identified steps override avoidWilderness; every other path
-		// sends back the user's current setting so a prior override doesn't leak.
-		String avoidWildernessConfig = configManager.getConfiguration(NAMESPACE, "avoidWilderness");
-		boolean avoidWilderness = avoidWildernessConfig == null || Boolean.parseBoolean(avoidWildernessConfig);
-
 		Map<String, Object> data = new HashMap<>();
 		data.put("start", start);
 		// Plain points when no items are needed, for plugins that can't read the wrapped ones
 		data.put("target", requiredItems.isEmpty() ? targets : targetMaps(targets, requiredItems));
 
+		data.put("config", configOverride(wildernessRequired));
+		eventBus.post(new PluginMessage(NAMESPACE, "path", data));
+	}
+
+	/**
+	 * Sets the settings a path would have without showing one, so a query searches with them.
+	 */
+	void applySettings(boolean wildernessRequired)
+	{
+		eventBus.post(new PluginMessage(NAMESPACE, "path", Map.of("config", configOverride(wildernessRequired))));
+	}
+
+	/**
+	 * Asks for a route without showing it. The answer is a message with this id: see {@link #isQueryResult}.
+	 */
+	void query(String id, WorldPoint start, Set<WorldPoint> targets, List<Set<Integer>> requiredItems)
+	{
+		Map<String, Object> data = new HashMap<>();
+		data.put("id", id);
+		data.put("start", start);
+		data.put("target", targetMaps(targets, requiredItems));
+		eventBus.post(new PluginMessage(NAMESPACE, "query", data));
+	}
+
+	static boolean isQueryResult(PluginMessage message)
+	{
+		return NAMESPACE.equals(message.getNamespace()) && "result".equals(message.getName());
+	}
+
+	private Map<String, Object> configOverride(boolean wildernessRequired)
+	{
+		// Only the identified steps override avoidWilderness; every other path
+		// sends back the user's current setting so a prior override doesn't leak.
+		String avoidWildernessConfig = configManager.getConfiguration(NAMESPACE, "avoidWilderness");
+		boolean avoidWilderness = avoidWildernessConfig == null || Boolean.parseBoolean(avoidWildernessConfig);
+
 		Map<String, Object> configOverride = new HashMap<>();
 		configOverride.put("avoidWilderness", wildernessRequired ? Boolean.FALSE : avoidWilderness);
-		data.put("config", configOverride);
-		eventBus.post(new PluginMessage(NAMESPACE, "path", data));
+		return configOverride;
 	}
 
 	private static Set<Map<String, Object>> targetMaps(Set<WorldPoint> targets, List<Set<Integer>> requiredItems)
