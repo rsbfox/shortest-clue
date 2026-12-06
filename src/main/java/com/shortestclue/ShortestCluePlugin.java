@@ -18,8 +18,10 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.game.ItemVariationMapping;
 import net.runelite.client.plugins.Plugin;
@@ -58,6 +60,12 @@ public class ShortestCluePlugin extends Plugin
 
 	@Inject
 	private ShortestPathClient shortestPath;
+
+	@Inject
+	private ClientThread clientThread;
+
+	@Inject
+	private KillOutlines killOutlines;
 
 	private Set<WorldPoint> currentDests;
 
@@ -237,6 +245,48 @@ public class ShortestCluePlugin extends Plugin
 
 	static final Set<Integer> MANGLED_BONES = Set.of(ItemID.BRUT_BARBARIAN_BONES_BAD);
 
+	/** The confused and lost barbarians, whose mangled bones the barbarian spirit step needs (game cache NPCs). */
+	static final Set<Integer> MANGLED_BONES_BARBARIAN_NPCS = Set.of(2920, 2921);
+
+	/** The ferocious barbarian spirit (the game cache's clue helper table 20, row 822). */
+	static final Set<Integer> BARBARIAN_SPIRIT_NPCS = Set.of(5566);
+
+	/**
+	 * The NPCs that count for each kill step, keyed by the clue text, from the game cache's clue helper table for
+	 * kill steps (table 20, cache 2777; row in the comment). The barbarian spirit step is handled on its own.
+	 */
+	static final Map<String, Set<Integer>> KILL_NPCS = Map.ofEntries(
+		// Row 818: Deviant, Repugnant, Aberrant and Abhorrent spectre
+		Map.entry("You'll have to plug your nose if you use this source of herbs.", Set.of(7279, 7403, 2, 3, 4, 5, 6, 7, 7402)),
+		// Row 819: Ankou, Dark Ankou
+		Map.entry("Ghostly bones.", Set.of(7257, 7296, 2514, 2515, 2516, 2517, 2518, 2519, 6608, 7864)),
+		// Row 820: Waterfiend
+		Map.entry("Let's hope you don't meet a watery death when you encounter this fiend.", Set.of(2916, 2917)),
+		// Row 821: Basilisk Youngling, Basilisk, Monstrous Basilisk, Basilisk Knight, Bakuna, Typhor, Vritra
+		Map.entry("Reflection is the weakness for these eyes of evil.",
+			Set.of(9282, 9283, 9284, 9285, 9286, 9287, 9288, 9293, 9294, 9295, 9296, 9297, 417, 418)),
+		// Row 823: Rock Crab
+		Map.entry("You might have to turn over a few stones to progress.", Set.of(100, 102)),
+		// Row 824: Bloodveld, Mutated Bloodveld
+		Map.entry("You'll get licked.", Set.of(3138, 7276, 9610, 9611, 484, 485, 486, 487)),
+		// Row 825: Aviansie
+		Map.entry("You will have to fly high where a sword cannot help you.",
+			Set.of(3169, 3170, 3171, 3172, 3173, 3174, 3175, 3176, 3177, 3178, 3179, 3180, 3181, 3182, 3183)),
+		// Row 826: Green dragon, Brutal green dragon
+		Map.entry("Mix yellow with blue and add heat, make sure you bring protection.",
+			Set.of(7868, 7869, 7870, 260, 261, 262, 263, 264, 2918)),
+		// Row 827: Crocodile
+		Map.entry("In a while...", Set.of(4184)),
+		// Row 828: Cerberus, Hellhound
+		Map.entry("A demon's best friend holds the next step of this clue.", Set.of(5862, 7256, 7877, 104, 105)),
+		// Row 3688: Frost Nagua
+		Map.entry("Banish a chilling spirit.", Set.of(13788)),
+		// Row 5181: Earthen Nagua
+		Map.entry("Crush the spirited earth.", Set.of(14420, 14421)),
+		// Row 7070: Shellbane gryphon (RuneLite has its place)
+		Map.entry("Their bane awaits, but don't be going in there without permission.", Set.of(14860))
+	);
+
 	/**
 	 * Game ticks (3 minutes) the path stays at the pyre after the mangled bones leave the inventory: burning them
 	 * takes the bones and the logs, and the spirit disappears if not killed within about 3 minutes, after which new
@@ -313,9 +363,30 @@ public class ShortestCluePlugin extends Plugin
 	}
 
 	@Override
+	protected void startUp()
+	{
+		killOutlines.startUp();
+	}
+
+	@Subscribe
+	public void onConfigChanged(final ConfigChanged event)
+	{
+		if (!event.getGroup().equals("shortestclue"))
+		{
+			return;
+		}
+
+		if (event.getKey().equals("highlightColor"))
+		{
+			clientThread.invoke(killOutlines::rebuild);
+		}
+	}
+
+	@Override
 	protected void shutDown()
 	{
 		clearPathIfOurs();
+		killOutlines.shutDown();
 	}
 
 	@Subscribe
@@ -333,6 +404,7 @@ public class ShortestCluePlugin extends Plugin
 
 		ClueScroll clue = this.clueOverride != null ? this.clueOverride : clueService.getClue();
 		updateBarbarianSpirit(clue);
+		killOutlines.show(npcsToKill(clue));
 
 		if (clue == null)
 		{
@@ -444,6 +516,24 @@ public class ShortestCluePlugin extends Plugin
 		{
 			barbarianSpiritTicksLeft--;
 		}
+	}
+
+	/**
+	 * The NPCs (ids) the clue step needs killed now: on the barbarian spirit step the barbarians until the bones are
+	 * carried, then the spirit.
+	 */
+	Set<Integer> npcsToKill(ClueScroll clue)
+	{
+		if (!(clue instanceof CrypticClue))
+		{
+			return Set.of();
+		}
+		String text = ((CrypticClue) clue).getText();
+		if (BARBARIAN_SPIRIT_STEP.equals(text))
+		{
+			return hasAny(MANGLED_BONES) || barbarianSpiritUp() ? BARBARIAN_SPIRIT_NPCS : MANGLED_BONES_BARBARIAN_NPCS;
+		}
+		return KILL_NPCS.getOrDefault(text, Set.of());
 	}
 
 	/** Whether the mangled bones were burned less than the spirit's time ago, so the spirit is at the pyre. */

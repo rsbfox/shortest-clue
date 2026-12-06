@@ -20,6 +20,8 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.NpcID;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.game.npcoverlay.NpcOverlayService;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.cluescrolls.ClueScrollPlugin;
 import net.runelite.client.plugins.cluescrolls.ClueScrollService;
@@ -56,10 +58,12 @@ public class PathLifecycleTest
 		plugin = Guice.createInjector(binder ->
 		{
 			binder.bind(Client.class).toInstance(client);
+			binder.bind(ClientThread.class).toInstance(mock(ClientThread.class));
 			binder.bind(PluginManager.class).toInstance(pluginManager);
 			binder.bind(ClueScrollService.class).toInstance(clueService);
 			binder.bind(ShortestClueConfig.class).toInstance(config);
 			binder.bind(ShortestPathClient.class).toInstance(shortestPath);
+			binder.bind(NpcOverlayService.class).toInstance(mock(NpcOverlayService.class));
 		}).getInstance(ShortestCluePlugin.class);
 	}
 

@@ -1,5 +1,7 @@
 package com.shortestclue;
 
+import java.awt.Color;
+import net.runelite.client.config.Alpha;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
@@ -27,5 +29,17 @@ public interface ShortestClueConfig extends Config
 	default boolean requireItems()
 	{
 		return true;
+	}
+
+	@Alpha
+	@ConfigItem(
+		keyName = "highlightColor",
+		name = "Highlight color",
+		description = "Color of the outlines on monsters to kill.",
+		position = 4
+	)
+	default Color highlightColor()
+	{
+		return new Color(0, 200, 255);
 	}
 }
