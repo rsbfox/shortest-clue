@@ -81,9 +81,9 @@ public class PathLifecycleTest
 	private final Client client = mock(Client.class);
 	private final ClueScrollService clueService = mock(ClueScrollService.class);
 	private final PluginManager pluginManager = mock(PluginManager.class);
-	private final ShortestClueConfig config = mock(ShortestClueConfig.class);
-	private final ShortestPathClient shortestPath = mock(ShortestPathClient.class);
-	private final KillOutlines killOutlines = mock(KillOutlines.class);
+	final ShortestClueConfig config = mock(ShortestClueConfig.class);
+	final ShortestPathClient shortestPath = mock(ShortestPathClient.class);
+	final KillOutlines killOutlines = mock(KillOutlines.class);
 	private final StashOutline stashOutline = mock(StashOutline.class);
 	private final StashReturn stashReturn = mock(StashReturn.class);
 	private final StashUnits stashUnits = mock(StashUnits.class);
@@ -123,13 +123,13 @@ public class PathLifecycleTest
 		hotCold = injector.getInstance(HotColdHelper.class);
 	}
 
-	private void tickWith(ClueScroll clue)
+	void tickWith(ClueScroll clue)
 	{
 		when(clueService.getClue()).thenReturn(clue);
 		plugin.onGameTick(new GameTick());
 	}
 
-	private void carry(int... itemIds)
+	void carry(int... itemIds)
 	{
 		ItemContainer inventory = mock(ItemContainer.class);
 		when(inventory.getItems()).thenReturn(Arrays.stream(itemIds).mapToObj(id -> new Item(id, 1)).toArray(Item[]::new));
