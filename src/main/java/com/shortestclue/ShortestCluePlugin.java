@@ -64,6 +64,9 @@ public class ShortestCluePlugin extends Plugin
 	/** The last clue whose destinations failed to resolve, so the failure is logged once, not every tick. */
 	private ClueScroll lastFailedClue;
 
+	// What the path shown is for: the clue
+	private Object pathOwner;
+
 	private List<Set<Integer>> currentRequiredItems = List.of();
 
 	/**
@@ -367,7 +370,7 @@ public class ShortestCluePlugin extends Plugin
 			clearPathIfOurs();
 		}
 		else if (!newDests.equals(this.currentDests) || !requiredItems.equals(this.currentRequiredItems)) {
-			pathTo(newDests, requiredItems);
+			pathFor(clue, newDests, requiredItems);
 		}
 		else if (itemsQuery == null && !newDests.isEmpty())
 		{
@@ -459,6 +462,27 @@ public class ShortestCluePlugin extends Plugin
 		}
 		this.currentDests.clear();
 		shortestPath.clearPath();
+	}
+
+	/**
+	 * Paths for this clue. A path for something else than the one shown clears the old one first, so it isn't left up
+	 * while Shortest Path is asked which items it finds.
+	 * A new target for the same clue, like the drawers once the key is carried, is sent without a clear.
+	 */
+	private void pathFor(Object owner, Set<WorldPoint> targets, List<Set<Integer>> requiredItems)
+	{
+		if (clearsFirst(owner, this.pathOwner, this.currentDests))
+		{
+			clearPathIfOurs();
+		}
+		this.pathOwner = owner;
+		pathTo(targets, requiredItems);
+	}
+
+	/** Whether a path for this owner clears the one shown first: one is shown, and it's for something else. */
+	static boolean clearsFirst(Object owner, Object shownOwner, Set<WorldPoint> shownTargets)
+	{
+		return !shownTargets.isEmpty() && owner != shownOwner;
 	}
 
 	/**
