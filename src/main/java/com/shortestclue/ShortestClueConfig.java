@@ -63,7 +63,8 @@ public interface ShortestClueConfig extends Config
 	@ConfigItem(
 		keyName = "highlightColor",
 		name = "Highlight color",
-		description = "Color of the outlines on monsters to kill.",
+		description = "Color of the outlines on monsters to kill and<br>"
+			+ "on the STASH unit to visit.",
 		position = 4
 	)
 	default Color highlightColor()

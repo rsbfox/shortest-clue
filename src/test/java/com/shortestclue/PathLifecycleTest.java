@@ -53,6 +53,7 @@ import net.runelite.client.plugins.cluescrolls.clues.FaloTheBardClue;
 import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
 import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 import org.junit.Before;
@@ -103,6 +104,7 @@ public class PathLifecycleTest
 			binder.bind(ClientThread.class).toInstance(mock(ClientThread.class));
 			binder.bind(ConfigManager.class).toInstance(mock(ConfigManager.class));
 			binder.bind(EventBus.class).toInstance(mock(EventBus.class));
+			binder.bind(ModelOutlineRenderer.class).toInstance(mock(ModelOutlineRenderer.class));
 			binder.bind(OverlayManager.class).toInstance(mock(OverlayManager.class));
 			binder.bind(StashOverlay.class).toInstance(mock(StashOverlay.class));
 			binder.bind(StashUnits.class).toInstance(stashUnits);

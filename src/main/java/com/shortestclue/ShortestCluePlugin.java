@@ -96,6 +96,9 @@ public class ShortestCluePlugin extends Plugin
 	@Inject
 	private StashReturn stashReturn;
 
+	@Inject
+	private StashOutline stashOutline;
+
 	private final KillSteps killSteps = new KillSteps();
 
 	/** A clue forced by the local debug plugin; null outside development. */
@@ -157,7 +160,9 @@ public class ShortestCluePlugin extends Plugin
 	{
 		eventBus.register(stashUnits);
 		eventBus.register(stashReturn);
+		eventBus.register(stashOutline);
 		overlayManager.add(stashOverlay);
+		overlayManager.add(stashOutline);
 		killOutlines.startUp();
 		clientThread.invoke(() ->
 		{
@@ -188,7 +193,10 @@ public class ShortestCluePlugin extends Plugin
 		showKeyOnMap(null);
 		eventBus.unregister(stashUnits);
 		eventBus.unregister(stashReturn);
+		eventBus.unregister(stashOutline);
 		overlayManager.remove(stashOverlay);
+		overlayManager.remove(stashOutline);
+		stashOutline.clear();
 		stashUnknown = false;
 	}
 
@@ -221,6 +229,8 @@ public class ShortestCluePlugin extends Plugin
 
 		// The items taken out of a STASH unit for the last step go back in first
 		STASHUnit putBack = stashReturn.update(clue);
+		STASHUnit visit = stashToOutline(clue, putBack);
+		stashOutline.show(visit, visit == null ? null : visit == putBack ? StashOutline.PUT_AWAY : StashOutline.TAKE_OUT);
 		// Else an emote clue's items waiting in its STASH unit: the path goes there first, then to the emote spot
 		STASHUnit unitFirst = putBack != null ? putBack : stashToTakeOutOf(clue, carried);
 		if (unitFirst != null)
@@ -280,6 +290,23 @@ public class ShortestCluePlugin extends Plugin
 			pathTo(newDests, requiredItems, stayUp);
 		}
 		askAbout(itemSets, carried);
+	}
+
+	/**
+	 * The STASH unit that needs a visit: the one to put the last clue's items back in, else the emote clue's unit
+	 * while it holds the items; else null.
+	 */
+	private STASHUnit stashToOutline(ClueScroll clue, STASHUnit putBack)
+	{
+		if (putBack != null)
+		{
+			return putBack;
+		}
+		if (clue instanceof EmoteClue && stashUnits.isFilled(((EmoteClue) clue).getStashUnit()))
+		{
+			return ((EmoteClue) clue).getStashUnit();
+		}
+		return null;
 	}
 
 	/**
