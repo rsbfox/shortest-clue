@@ -387,7 +387,7 @@ public class PathLifecycleTest
 
 		when(stashUnits.isFilled(iffie.getStashUnit())).thenReturn(true);
 		tickWith(iffie);
-		verify(shortestPath).requestPath(PLAYER, spot, List.of(), false, false);
+		verify(shortestPath).requestPath(PLAYER, Set.of(iffie.getStashUnit().getWorldPoints()), List.of(), false, false);
 	}
 
 	@Test

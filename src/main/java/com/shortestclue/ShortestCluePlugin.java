@@ -221,9 +221,11 @@ public class ShortestCluePlugin extends Plugin
 
 		// The items taken out of a STASH unit for the last step go back in first
 		STASHUnit putBack = stashReturn.update(clue);
-		if (putBack != null)
+		// Else an emote clue's items waiting in its STASH unit: the path goes there first, then to the emote spot
+		STASHUnit unitFirst = putBack != null ? putBack : stashToTakeOutOf(clue, carried);
+		if (unitFirst != null)
 		{
-			Set<WorldPoint> unitTiles = new HashSet<>(Arrays.asList(putBack.getWorldPoints()));
+			Set<WorldPoint> unitTiles = new HashSet<>(Arrays.asList(unitFirst.getWorldPoints()));
 			if (!unitTiles.equals(this.currentDests) || !List.of().equals(this.currentRequiredItems))
 			{
 				pathTo(unitTiles, List.of(), false);
@@ -278,6 +280,30 @@ public class ShortestCluePlugin extends Plugin
 			pathTo(newDests, requiredItems, stayUp);
 		}
 		askAbout(itemSets, carried);
+	}
+
+	/**
+	 * The emote clue's STASH unit to take the items out of before going to the emote spot, or null: see
+	 * {@link #takeOutFirst}.
+	 */
+	private STASHUnit stashToTakeOutOf(ClueScroll clue, Set<Integer> carried)
+	{
+		if (!config.requireItems() || !(clue instanceof EmoteClue))
+		{
+			return null;
+		}
+		EmoteClue emote = (EmoteClue) clue;
+		boolean filled = stashUnits.isFilled(emote.getStashUnit());
+		return takeOutFirst(filled, ClueItems.missing(ClueItems.sets(clue), carried, Set.of())) ? emote.getStashUnit() : null;
+	}
+
+	/**
+	 * Whether the path goes to the emote clue's STASH unit before the emote spot: the unit holds the items and the
+	 * player doesn't already wear and carry all of them (e.g. a second set, or a search that wasn't noticed).
+	 */
+	static boolean takeOutFirst(boolean filled, List<Set<Integer>> missing)
+	{
+		return filled && !missing.isEmpty();
 	}
 
 	/** Where the clue step goes now. */
