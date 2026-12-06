@@ -1,5 +1,6 @@
 package com.shortestclue;
 
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -25,6 +26,7 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.PluginMessage;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDependency;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -32,6 +34,7 @@ import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.cluescrolls.ClueScrollPlugin;
 import net.runelite.client.plugins.cluescrolls.ClueScrollService;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
+import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 
 @PluginDescriptor(
 	name = "Shortest Clue",
@@ -63,6 +66,12 @@ public class ShortestCluePlugin extends Plugin
 	@Inject
 	private KillOutlines killOutlines;
 
+	@Inject
+	private ItemManager itemManager;
+
+	@Inject
+	private WorldMapPointManager worldMapPointManager;
+
 	private final KillSteps killSteps = new KillSteps();
 
 	/** A clue forced by the local debug plugin; null outside development. */
@@ -77,6 +86,11 @@ public class ShortestCluePlugin extends Plugin
 
 	/** Those it found neither carried nor in the bank. */
 	private Set<Set<Integer>> notFound = Set.of();
+
+	/**
+	 * The key step whose key is on the world map, or null.
+	 */
+	private KeySteps.KeyStep keyOnMap;
 
 	/** The last clue whose destinations failed to resolve, so the failure is logged once, not every tick. */
 	private ClueScroll lastFailedClue;
@@ -126,6 +140,7 @@ public class ShortestCluePlugin extends Plugin
 	{
 		clearPathIfOurs();
 		killOutlines.shutDown();
+		showKeyOnMap(null);
 	}
 
 	@Subscribe
@@ -151,6 +166,7 @@ public class ShortestCluePlugin extends Plugin
 		KillSteps.KillStep killStep = killSteps.current(clue, carried);
 		killOutlines.show(killStep == null ? Set.of() : killStep.npcIds);
 		KeySteps.KeyStep keyStep = KeySteps.current(clue, carried);
+		showKeyOnMap(keyStep);
 
 		if (clue == null)
 		{
@@ -283,6 +299,28 @@ public class ShortestCluePlugin extends Plugin
 				return;
 			}
 			this.notFound = ShortestPathClient.missingItems(event);
+		}
+	}
+
+	/**
+	 * Puts the key on the world map where the NPCs that drop it are, or takes it off (null). The points are only
+	 * rebuilt when the step changes, so they don't flicker at the map's edge.
+	 */
+	private void showKeyOnMap(KeySteps.KeyStep keyStep)
+	{
+		if (keyStep == keyOnMap)
+		{
+			return;
+		}
+		keyOnMap = keyStep;
+		worldMapPointManager.removeIf(KeyMapPoint.class::isInstance);
+		if (keyStep != null && keyStep != KeySteps.CHICKEN_KEY_STEP)
+		{
+			BufferedImage keyImage = itemManager.getImage(keyStep.keyItemId);
+			for (WorldPoint npcLocation : keyStep.npcLocations)
+			{
+				worldMapPointManager.add(new KeyMapPoint(npcLocation, keyImage, keyStep.npcLocations.size() == 1));
+			}
 		}
 	}
 

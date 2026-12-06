@@ -30,6 +30,7 @@ import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.NpcID;
 import net.runelite.client.events.PluginMessage;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.cluescrolls.ClueScrollPlugin;
 import net.runelite.client.plugins.cluescrolls.ClueScrollService;
@@ -37,6 +38,7 @@ import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.CoordinateClue;
 import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
 import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
+import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -76,6 +78,8 @@ public class PathLifecycleTest
 			binder.bind(ShortestClueConfig.class).toInstance(config);
 			binder.bind(ShortestPathClient.class).toInstance(shortestPath);
 			binder.bind(KillOutlines.class).toInstance(killOutlines);
+			binder.bind(ItemManager.class).toInstance(mock(ItemManager.class));
+			binder.bind(WorldMapPointManager.class).toInstance(mock(WorldMapPointManager.class));
 		}).getInstance(ShortestCluePlugin.class);
 	}
 

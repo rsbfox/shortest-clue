@@ -44,7 +44,7 @@ final class KeySteps
 		new WorldPoint(1242, 3136, 0)  // Tal Teklan
 	};
 
-	/** Any chicken drops this step's key. */
+	/** Any chicken drops this step's key, so its spots aren't marked on the world map. */
 	static final KeyStep CHICKEN_KEY_STEP = new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE004_KEY, CHICKENS);
 
 	static final Map<String, KeyStep> STEPS = Map.ofEntries(
