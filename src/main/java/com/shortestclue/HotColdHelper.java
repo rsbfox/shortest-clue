@@ -117,7 +117,13 @@ class HotColdHelper
 		boolean teleported = this.playerBefore != null && this.playerBefore.distanceTo2D(player) >= TELEPORT_DISTANCE;
 		this.playerBefore = player;
 		boolean newReading = remaining.size() != this.askedCount || !Objects.equals(last, this.askedLast);
-		if (newReading || teleported && offRoutes(player))
+		if (teleported && !newReading && this.feelTile != null && canFeelAt(player) && !player.equals(this.feelTile))
+		{
+			// Teleports land a few tiles off: feel there unless the tile is better by more than a step's worth
+			this.feelTile = HotColdPlanner.feelAt(remaining, last, Map.of(player, 0.0, this.feelTile, TICKS_PER_TILE),
+				temperatures(hotCold), List.copyOf(this.readings));
+		}
+		if (newReading || teleported && !player.equals(this.feelTile) && offRoutes(player))
 		{
 			this.askedCount = remaining.size();
 			this.askedLast = last;
@@ -295,14 +301,20 @@ class HotColdHelper
 		shortestPath.query(id, client.getLocalPlayer().getWorldLocation(), targets, List.of());
 	}
 
+	/** Whether a reading here tells anything about the spots, which are on the main map. */
+	private boolean canFeelAt(WorldPoint player)
+	{
+		WorldView view = client.getTopLevelWorldView();
+		return onMainMap(player) && view != null && !view.isInstance();
+	}
+
 	/** The player's tile and the tiles around it that are one step away, with no wall or fence between. */
 	private List<WorldPoint> stepTiles(WorldPoint player)
 	{
 		List<WorldPoint> tiles = new ArrayList<>();
 		WorldView view = client.getTopLevelWorldView();
-		if (!onMainMap(player) || view == null || view.isInstance())
+		if (!canFeelAt(player))
 		{
-			// No reading here tells anything about spots on the main map
 			return tiles;
 		}
 		tiles.add(player);

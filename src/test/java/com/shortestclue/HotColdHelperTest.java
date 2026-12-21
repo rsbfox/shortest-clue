@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import net.runelite.api.Client;
 import net.runelite.api.Player;
+import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.events.PluginMessage;
@@ -119,6 +120,36 @@ public class HotColdHelperTest
 		helper.update(clue, DEVICE);
 		assertTrue(asked.size() > before);
 		assertTrue(helper.waiting());
+	}
+
+	@Test
+	public void landingWhereAReadingTellsAsMuchMovesTheTileThere()
+	{
+		when(client.getTopLevelWorldView()).thenReturn(mock(WorldView.class));
+		HotColdClue clue = HotColdClue.forText(BEGINNER_TEXT, -1);
+		helper.update(clue, DEVICE);
+		answerAll();
+		helper.update(clue, DEVICE);
+		WorldPoint tile = helper.feelTile();
+		int before = asked.size();
+		when(player.getWorldLocation()).thenReturn(new WorldPoint(1200, 3900, 0));
+		helper.update(clue, DEVICE);
+		assertNull("too far from every spot to tell them apart, so new routes first", helper.feelTile());
+		assertTrue(asked.size() > before);
+
+		answerAll();
+		when(player.getWorldLocation()).thenReturn(new WorldPoint(1201, 3900, 0));
+		helper.update(clue, DEVICE);
+		assertEquals(tile, helper.feelTile());
+		WorldPoint landing = tile.dx(1);
+		when(player.getWorldLocation()).thenReturn(landing);
+		helper.update(clue, DEVICE);
+		assertEquals(landing, helper.feelTile());
+
+		// Running on doesn't take the tile along
+		when(player.getWorldLocation()).thenReturn(landing.dx(1));
+		helper.update(clue, DEVICE);
+		assertEquals(landing, helper.feelTile());
 	}
 
 	/** Shortest Path's answer to each query: a route starting at Reldo, with a teleport to near Falador. */
