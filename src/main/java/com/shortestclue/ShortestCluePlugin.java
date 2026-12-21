@@ -279,7 +279,7 @@ public class ShortestCluePlugin extends Plugin
 		this.currentDests = new HashSet<>(targets);
 		this.currentRequiredItems = List.copyOf(requiredItems);
 		shortestPath.requestPath(client.getLocalPlayer().getWorldLocation(), targets, requiredItems,
-			ClueDestinations.requiresWilderness(targets) || targets.contains(KeySteps.KING_BLACK_DRAGON));
+			ClueDestinations.requiresWilderness(targets));
 	}
 
 	@Subscribe

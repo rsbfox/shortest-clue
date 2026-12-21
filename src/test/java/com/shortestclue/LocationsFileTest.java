@@ -32,6 +32,8 @@ public class LocationsFileTest
 			step.places.forEach(t -> lines.putIfAbsent(tile(t), "kill step: " + text)));
 		KillSteps.GET_BONES.places.forEach(t -> lines.putIfAbsent(tile(t), "barbarian that drops mangled bones"));
 		KillSteps.BURN_BONES.places.forEach(t -> lines.putIfAbsent(tile(t), "pyre site of the barbarian spirit"));
+		KeySteps.STEPS.forEach((text, step) ->
+			step.npcLocations.forEach(t -> lines.putIfAbsent(tile(t), "key step: " + text)));
 
 		write("locations.tsv", "Tiles Shortest Clue sends to Shortest Path", lines);
 	}

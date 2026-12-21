@@ -10,38 +10,25 @@ import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
 /**
  * Clue steps whose chest or drawers need a key that an NPC drops, keyed by the clue text. Until the key
  * is in the inventory, the path goes to the NPC first. The key and the NPC's tile come from
- * the game cache's clue helper table for key steps, except the chickens' tiles and the Barbarian Outpost's.
+ * the game cache's clue helper table for key steps, except where a step says otherwise.
  * When a step lists several tiles, Shortest Path goes to the quickest one.
  */
 final class KeySteps
 {
-	/** The King Black Dragon, for his step's key: only reachable through the Wilderness, like the step itself. */
-	static final WorldPoint KING_BLACK_DRAGON = new WorldPoint(2273, 4695, 0);
-
 	/**
-	 * Any chicken drops the Seers' Village step's key, so the chicken spots from the OSRS Wiki that are near a
-	 * medium clue step or a teleport (one spawn tile each); the path takes the quickest one.
+	 * Any chicken drops the Seers' Village step's key. The one by the Ranging Guild is the quickest from nearly
+	 * everywhere; the rest are only for the starts named here (one spawn tile each, from the OSRS Wiki).
 	 */
 	private static final WorldPoint[] CHICKENS = {
 		new WorldPoint(2649, 3441, 0), // Ranging Guild entrance (the game cache's tile)
-		new WorldPoint(2512, 3862, 0), // Miscellania Castle courtyard
-		new WorldPoint(2818, 3559, 0), // West of the Warriors' Guild
-		new WorldPoint(2691, 3273, 0), // Between Ardougne and Witchaven
-		new WorldPoint(2680, 3664, 0), // Rellekka
-		new WorldPoint(1254, 3690, 0), // Gordon and Mary's farm
-		new WorldPoint(2788, 3061, 0), // Tai Bwo Wannai
-		new WorldPoint(3230, 3298, 0), // Lumbridge East Farm
-		new WorldPoint(3174, 3297, 0), // Lumbridge West Farm
-		new WorldPoint(1669, 3637, 0), // South of Kourend Castle
-		new WorldPoint(2966, 3346, 0), // White Knights' Castle courtyard
-		new WorldPoint(3018, 3289, 0), // South Falador Farm
-		new WorldPoint(2736, 3562, 0), // Sinclair Mansion
-		new WorldPoint(2554, 3563, 0), // Barbarian Agility Course
-		new WorldPoint(3197, 3353, 0), // Champions' Guild
-		new WorldPoint(3109, 9569, 0), // Wizards' Tower basement
-		new WorldPoint(1653, 3067, 0), // South-west Outer Fortis
-		new WorldPoint(1398, 2895, 3), // Aldarin windmill, top floor
-		new WorldPoint(1242, 3136, 0)  // Tal Teklan
+		new WorldPoint(3197, 3353, 0), // Champions' Guild: accounts with few teleports but a Chronicle
+		new WorldPoint(3109, 9569, 0), // Wizards' Tower basement: accounts with few teleports
+		new WorldPoint(2788, 3061, 0), // Tai Bwo Wannai: after a step there
+		new WorldPoint(2968, 3346, 0), // White Knights' Castle courtyard: the diary cape, or after a step there
+		new WorldPoint(2554, 3563, 0), // Barbarian Agility Course: after a step there
+		new WorldPoint(2512, 3862, 0), // Miscellania Castle courtyard: after a step near there, with few teleports
+		new WorldPoint(2680, 3664, 0), // Rellekka: the same
+		new WorldPoint(2736, 3562, 0) // Sinclair Mansion: the same
 	};
 
 	/** Any chicken drops this step's key, so its spots aren't marked on the world map. */
@@ -60,9 +47,10 @@ final class KeySteps
 		// Wizard, Wizards' Tower
 		Map.entry("Probably filled with wizards socks.",
 			new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE014_KEY, new WorldPoint(3109, 3164, 0))),
-		// Guard dog, Handelmort Mansion
+		// Guard dog, Handelmort Mansion (the game cache's tile) or McGrubor's Wood (a spawn tile from the OSRS Wiki; the
+		// wiki says only the mansion's drop the key, but experienced clue players use the wood's)
 		Map.entry("In a town where the guards are armed with maces, search the upstairs rooms of the Public House.",
-			new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE002_KEY, new WorldPoint(2635, 3313, 0))),
+			new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE002_KEY, new WorldPoint(2635, 3313, 0), new WorldPoint(2645, 3488, 0))),
 		// Market Guard, Rellekka
 		Map.entry("Go to this building to be illuminated, and check the drawers while you are there.",
 			new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE012_KEY, new WorldPoint(2643, 3677, 0))),
@@ -75,15 +63,17 @@ final class KeySteps
 		// Chicken, anywhere
 		Map.entry("In a town where everyone has perfect vision, seek some locked drawers in a house that sits opposite a workshop.",
 			CHICKEN_KEY_STEP),
-		// Hill Giant
+		// Hill Giant, anywhere: Giant Pit near Shayzien (the game cache's tile), Edgeville Dungeon or Catacombs of
+		// Kourend (spawn tiles from the OSRS Wiki)
 		Map.entry("A graceful man of many colours, his crates must be full of many delights.",
-			new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE017_KEY, new WorldPoint(1444, 3613, 0))),
+			new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE017_KEY, new WorldPoint(1444, 3613, 0), new WorldPoint(3099, 9832, 0),
+				new WorldPoint(1663, 10063, 0))),
 		// Monk, Ardougne Monastery
 		Map.entry("You'll need to look for a town with a central fountain. Look for a locked chest in the town's chapel.",
 			new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE001_KEY, new WorldPoint(2615, 3209, 0))),
-		// King Black Dragon
+		// King Black Dragon: the tile of the emote step in its lair, which may be reached through the Wilderness
 		Map.entry("Scattered coins and gems fill the floor. The chest you seek is in the north east.",
-			new KeyStep(ItemID.TRAIL_ELITE_RIDDLE_KEY32, KING_BLACK_DRAGON))
+			new KeyStep(ItemID.TRAIL_ELITE_RIDDLE_KEY32, new WorldPoint(2271, 4680, 0)))
 	);
 
 	static final class KeyStep
