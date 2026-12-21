@@ -16,6 +16,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.inject.Guice;
+import com.google.inject.Injector;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Collection;
@@ -53,6 +54,8 @@ import net.runelite.client.plugins.cluescrolls.clues.FaloTheBardClue;
 import net.runelite.client.plugins.cluescrolls.clues.HotColdClue;
 import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
 import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
+import net.runelite.client.plugins.cluescrolls.clues.hotcold.HotColdLocation;
+import net.runelite.client.plugins.cluescrolls.clues.hotcold.HotColdTemperature;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
@@ -70,6 +73,7 @@ public class PathLifecycleTest
 		+ " A man called Reldo may have a clue.";
 	private static final WorldPoint PLAYER = new WorldPoint(3222, 3218, 0);
 	private static final WorldPoint VARROCK = new WorldPoint(3212, 3428, 0);
+	private static final Set<Integer> SPADE = Set.of(ItemID.SPADE, ItemID.EASTER23_SPADE);
 	private static final CrypticClue SPECTRES =
 		CrypticClue.forText("You'll have to plug your nose if you use this source of herbs.");
 	private static final KillSteps.KillStep SPECTRES_STEP = KillSteps.STEPS.get(SPECTRES.getText());
@@ -84,6 +88,7 @@ public class PathLifecycleTest
 	private final StashReturn stashReturn = mock(StashReturn.class);
 	private final StashUnits stashUnits = mock(StashUnits.class);
 	private final WorldMapPointManager worldMap = mock(WorldMapPointManager.class);
+	private HotColdHelper hotCold;
 	private ShortestCluePlugin plugin;
 
 	@Before
@@ -95,7 +100,7 @@ public class PathLifecycleTest
 		when(pluginManager.getPlugins()).thenReturn(List.of(mock(ClueScrollPlugin.class)));
 		when(config.clearPathOnClueLost()).thenReturn(true);
 
-		plugin = Guice.createInjector(binder ->
+		Injector injector = Guice.createInjector(binder ->
 		{
 			binder.bind(Client.class).toInstance(client);
 			binder.bind(PluginManager.class).toInstance(pluginManager);
@@ -113,7 +118,9 @@ public class PathLifecycleTest
 			binder.bind(StashOverlay.class).toInstance(mock(StashOverlay.class));
 			binder.bind(StashReturn.class).toInstance(stashReturn);
 			binder.bind(StashUnits.class).toInstance(stashUnits);
-		}).getInstance(ShortestCluePlugin.class);
+		});
+		plugin = injector.getInstance(ShortestCluePlugin.class);
+		hotCold = injector.getInstance(HotColdHelper.class);
 	}
 
 	private void tickWith(ClueScroll clue)
@@ -540,5 +547,71 @@ public class PathLifecycleTest
 		tickWith(clue);
 		verify(shortestPath, times(1)).clearPath();
 		verify(shortestPath, never()).requestPath(any(), any(), any(), anyBoolean(), anyBoolean());
+	}
+
+	@Test
+	public void withTheDeviceCarriedAHotColdClueGoesToItsSpotsNotToWhoGivesIt()
+	{
+		HotColdClue clue = HotColdClue.forText(HOT_COLD, -1);
+		tickWith(clue);
+		verify(shortestPath).requestPath(PLAYER, Set.of(clue.getLocations(null)), List.of(), false, false);
+
+		carry(ItemID.BEGINNER_DEVICE);
+		tickWith(clue);
+		verify(shortestPath).requestPath(PLAYER, spots(clue), List.of(), false, false);
+	}
+
+	@Test
+	public void theDeviceIsBroughtUnlessShortestPathDoesNotFindIt()
+	{
+		when(config.requireItems()).thenReturn(true);
+		HotColdClue clue = HotColdClue.forText(HOT_COLD, -1);
+		List<Set<Integer>> deviceAndSpade = List.of(Set.of(ItemID.BEGINNER_DEVICE), SPADE);
+
+		tickWith(clue);
+		verify(shortestPath).requestPath(PLAYER, spots(clue), deviceAndSpade, false, true);
+
+		// Only the other clues' device: off to Reldo
+		answer("shortestclue-items", Map.of("missingItems", List.of(List.of(ItemID.BEGINNER_DEVICE))));
+		tickWith(clue);
+		verify(shortestPath).requestPath(PLAYER, Set.of(clue.getLocations(null)), List.of(SPADE), false, true);
+
+		// It turns out to be in the bank
+		clearInvocations(shortestPath);
+		WidgetLoaded bank = new WidgetLoaded();
+		bank.setGroupId(InterfaceID.BANKMAIN);
+		plugin.onWidgetLoaded(bank);
+		tickWith(clue);
+		answer("shortestclue-items", Map.of("missingItems", List.of()));
+		tickWith(clue);
+		verify(shortestPath).requestPath(PLAYER, spots(clue), deviceAndSpade, false, true);
+	}
+
+	private static Set<WorldPoint> spots(HotColdClue clue)
+	{
+		return clue.getHotColdSolver().getPossibleLocations().stream()
+			.map(HotColdLocation::getWorldPoint).collect(Collectors.toSet());
+	}
+
+	@Test
+	public void theSpadeIsBroughtFromTheStartAndTheDeviceUntilOneSpotIsLeft()
+	{
+		when(config.requireItems()).thenReturn(true);
+		when(config.hotColdHelp()).thenReturn(true);
+		HotColdClue clue = HotColdClue.forText(HOT_COLD, -1);
+		// Far from every spot, which leaves them all
+		clue.getHotColdSolver().signal(new WorldPoint(1200, 3700, 0), HotColdTemperature.ICE_COLD, null);
+		tickWith(clue);
+		ArgumentCaptor<String> ids = ArgumentCaptor.forClass(String.class);
+		verify(shortestPath, atLeastOnce()).query(ids.capture(), any(), any(), any());
+		ids.getAllValues().forEach(id -> hotCold.onPluginMessage(new PluginMessage("shortestpath", "result",
+			Map.of("id", id, "path", List.of(PLAYER, VARROCK, new WorldPoint(2757, 3477, 0)), "cost", 9))));
+		tickWith(clue);
+		verify(shortestPath).requestPath(any(), any(), eq(List.of(Set.of(ItemID.BEGINNER_DEVICE), SPADE)), anyBoolean(), anyBoolean());
+
+		HotColdLocation answer = clue.getHotColdSolver().getPossibleLocations().iterator().next();
+		clue.getHotColdSolver().getPossibleLocations().removeIf(spot -> spot != answer);
+		tickWith(clue);
+		verify(shortestPath).requestPath(PLAYER, Set.of(answer.getWorldPoint()), List.of(SPADE), false, true);
 	}
 }

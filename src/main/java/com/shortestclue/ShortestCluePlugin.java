@@ -289,7 +289,7 @@ public class ShortestCluePlugin extends Plugin
 		final Set<WorldPoint> newDests;
 		try
 		{
-			newDests = destinations(clue, killStep, keyStep);
+			newDests = destinations(clue, killStep, keyStep, carried);
 			this.lastFailedClue = null;
 		}
 		catch (Exception e)
@@ -342,7 +342,8 @@ public class ShortestCluePlugin extends Plugin
 	}
 
 	/** Where the clue step goes now. */
-	private Set<WorldPoint> destinations(ClueScroll clue, KillSteps.KillStep killStep, KeySteps.KeyStep keyStep)
+	private Set<WorldPoint> destinations(ClueScroll clue, KillSteps.KillStep killStep, KeySteps.KeyStep keyStep,
+		Set<Integer> carried)
 	{
 		if (keyStep != null)
 		{
@@ -357,7 +358,7 @@ public class ShortestCluePlugin extends Plugin
 				return Set.of(hotCold.feelTile());
 			}
 			HotColdSolver solver = ((HotColdClue) clue).getHotColdSolver();
-			if (solver.getLastWorldPoint() != null)
+			if (solver.getLastWorldPoint() != null || mayHaveDevice((HotColdClue) clue, carried))
 			{
 				return HotColdPlanner.outsideWildernessFirst(solver.getPossibleLocations()).stream()
 					.map(HotColdLocation::getWorldPoint).collect(Collectors.toSet());
@@ -368,6 +369,13 @@ public class ShortestCluePlugin extends Plugin
 			: ClueDestinations.forClue(clue, clueScrollPlugin());
 	}
 
+	/** Whether the player carries the strange device, or Shortest Path may bring it. */
+	private boolean mayHaveDevice(HotColdClue clue, Set<Integer> carried)
+	{
+		Set<Integer> device = HotColdHelper.device(clue);
+		return carried.containsAll(device) || config.requireItems() && !notFound.contains(device);
+	}
+
 	/** The sets of items that will do for the clue step, as groups: a set needs any one item of each of its groups. */
 	private static List<List<Set<Integer>>> itemSets(ClueScroll clue, KillSteps.KillStep killStep)
 	{
@@ -375,18 +383,26 @@ public class ShortestCluePlugin extends Plugin
 		{
 			return List.of(killStep.items);
 		}
+		if (clue instanceof HotColdClue && ((HotColdClue) clue).getHotColdSolver().getPossibleLocations().size() > 1)
+		{
+			// It narrows down the spots; the last one only needs digging
+			return List.of(List.of(HotColdHelper.device((HotColdClue) clue)));
+		}
 		return ClueItems.sets(clue);
 	}
 
 	private List<Set<Integer>> requiredItems(ClueScroll clue, List<Set<Integer>> itemsToBring)
 	{
 		List<Set<Integer>> items = new ArrayList<>(itemsToBring);
+		if (clue instanceof HotColdClue)
+		{
+			// Without the device, the path goes to who gives it
+			items.removeAll(notFound);
+		}
 		// Shortest Path names every item of a group it can't find, so leave it one
 		items.replaceAll(group -> notFound.contains(group) ? Set.of(Collections.min(group)) : group);
-		// On a hot/cold clue, the spade waits until the path goes to a spot to dig instead of a tile to feel on
 		// A digging dog following the player does the spade's job
-		if (config.requireItems() && clue.isRequiresSpade() && !DiggingDogs.canDig(client.getFollower())
-			&& !(clue instanceof HotColdClue && hotCold.feelTile() != null))
+		if (config.requireItems() && clue.isRequiresSpade() && !DiggingDogs.canDig(client.getFollower()))
 		{
 			// Any spade can dig, including the Eastfloor spade from the 2023 Easter event
 			items.add(Set.of(ItemID.SPADE, ItemID.EASTER23_SPADE));

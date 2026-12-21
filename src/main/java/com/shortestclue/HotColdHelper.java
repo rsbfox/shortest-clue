@@ -2,7 +2,6 @@ package com.shortestclue;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -40,7 +39,6 @@ import net.runelite.client.plugins.cluescrolls.clues.hotcold.HotColdTemperature;
 @Singleton
 class HotColdHelper
 {
-	private static final Set<Integer> DEVICES = Set.of(ItemID.MASTER_DEVICE, ItemID.BEGINNER_DEVICE);
 	private static final String QUERY_PREFIX = "shortestclue-hotcold-";
 	/** A transport moving the player at least this far counts as a teleport. */
 	private static final int TELEPORT_DISTANCE = 30;
@@ -107,7 +105,7 @@ class HotColdHelper
 		this.clue = hotCold;
 		Set<HotColdLocation> remaining = current.getPossibleLocations();
 		WorldPoint last = current.getLastWorldPoint();
-		if (last == null && Collections.disjoint(carried, DEVICES))
+		if (last == null && !carried.containsAll(device(hotCold)))
 		{
 			// The device comes first, from Reldo or Jorral
 			this.feelTile = null;
@@ -324,6 +322,12 @@ class HotColdHelper
 			}
 		}
 		return tiles;
+	}
+
+	/** The strange device for this clue: beginner and master clues each have their own. */
+	static Set<Integer> device(HotColdClue clue)
+	{
+		return Set.of(clue.isBeginner() ? ItemID.BEGINNER_DEVICE : ItemID.MASTER_DEVICE);
 	}
 
 	static Set<HotColdTemperature> temperatures(HotColdClue clue)
