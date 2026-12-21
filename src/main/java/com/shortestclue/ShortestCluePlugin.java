@@ -238,8 +238,6 @@ public class ShortestCluePlugin extends Plugin
 
 		ClueScroll clue = this.clueOverride != null ? this.clueOverride : clueService.getClue();
 		Set<Integer> carried = itemIds(client.getItemContainer(InventoryID.WORN), client.getItemContainer(InventoryID.INV));
-		// With hot/cold help off, a hot/cold clue paths to its spots like any other clue with several places
-		hotCold.update(config.hotColdHelp() ? clue : null, carried);
 		KillSteps.KillStep killStep = killSteps.current(clue, carried);
 		killOutlines.show(killStep == null ? Set.of() : killStep.npcIds);
 		KeySteps.KeyStep keyStep = KeySteps.current(clue, carried);
@@ -255,6 +253,8 @@ public class ShortestCluePlugin extends Plugin
 			clearPathIfOurs();
 		}
 		this.puttingBack = putBack != null;
+		// With hot/cold help off, a hot/cold clue paths to its spots like any other clue with several places
+		hotCold.update(putBack == null && config.hotColdHelp() ? clue : null, carried);
 		// Else an emote clue's items waiting in its STASH unit: the path goes there first, then to the emote spot
 		EmoteClue unitClue = putBack != null ? putBack : waitsInStash(clue, carried) ? (EmoteClue) clue : null;
 		stashOutline.show(unitClue == null ? null : unitClue.getStashUnit(),

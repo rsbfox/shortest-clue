@@ -2,6 +2,7 @@ package com.shortestclue;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -146,6 +147,21 @@ public class HotColdHelperTest
 		when(player.getWorldLocation()).thenReturn(landing.dx(1));
 		helper.update(clue, DEVICE);
 		assertEquals(landing, helper.feelTile());
+	}
+
+	@Test
+	public void aTripElsewhereFirstStartsOverWithNewRoutes()
+	{
+		HotColdClue clue = HotColdClue.forText(BEGINNER_TEXT, -1);
+		helper.update(clue, DEVICE);
+		helper.update(null, DEVICE);
+		assertFalse("the trip's path isn't held up", helper.waiting());
+		assertNull(helper.feelTile());
+
+		int before = asked.size();
+		helper.update(clue, DEVICE);
+		assertTrue(asked.size() > before);
+		assertTrue(helper.waiting());
 	}
 
 	/** Shortest Path's answer to each query: a route starting at Reldo, with a teleport to near Falador. */
