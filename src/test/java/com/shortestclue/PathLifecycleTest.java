@@ -418,6 +418,32 @@ public class PathLifecycleTest
 	}
 
 	@Test
+	public void theTripToAUnitOnlyReachedThroughTheWildernessMayGoThere()
+	{
+		EmoteClue lair = emoteClue(STASHUnit.KING_BLACK_DRAGONS_LAIR);
+		when(stashReturn.update(any(), any())).thenReturn(lair);
+		tickWith(null);
+		verify(shortestPath).requestPath(PLAYER, Set.of(lair.getStashUnit().getWorldPoints()), List.of(), true, false);
+	}
+
+	@Test
+	public void aUnitWhoseWayInChangesIsReachedByItsEntrance()
+	{
+		EmoteClue barrows = emoteClue(STASHUnit.BARROWS_CHEST);
+		assertEquals("in the crypts", Set.of(STASHUnit.BARROWS_CHEST.getWorldPoints()),
+			ShortestCluePlugin.unitTiles(barrows, new WorldPoint(3534, 9677, 0)));
+		for (STASHUnit unit : STASHUnit.values())
+		{
+			// Every other unit's emote spot is where the unit is
+			EmoteClue clue = emoteClue(unit);
+			boolean entrance = ClueDestinations.forClue(clue, null).stream()
+				.allMatch(spot -> spot.distanceTo2D(unit.getWorldPoints()[0]) > 64);
+			assertEquals(unit.name(), entrance ? ClueDestinations.forClue(clue, null) : StashUnits.tiles(unit),
+				ShortestCluePlugin.unitTiles(clue, PLAYER));
+		}
+	}
+
+	@Test
 	public void aFilledUnitIsOutlinedWhenThePathGoesThere()
 	{
 		EmoteClue iffie = emoteClue(STASHUnit.FINE_CLOTHES_ENTRANCE);

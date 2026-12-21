@@ -36,6 +36,7 @@ import net.runelite.client.plugins.cluescrolls.ClueScrollPlugin;
 import net.runelite.client.plugins.cluescrolls.ClueScrollService;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.EmoteClue;
+import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 
@@ -48,6 +49,9 @@ import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 public class ShortestCluePlugin extends Plugin
 {
 	private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ShortestCluePlugin.class);
+
+	/** Tiles this close to a STASH unit are in the same place: the Barrows crypts, the chambers of the pyramid. */
+	private static final int SAME_PLACE_TILES = 64;
 
 	private static final String KEY_QUERY = "shortestclue-key";
 
@@ -241,7 +245,9 @@ public class ShortestCluePlugin extends Plugin
 			putBack != null ? StashOutline.PUT_AWAY : StashOutline.TAKE_OUT);
 		if (unitClue != null)
 		{
-			pathTo(StashUnits.tiles(unitClue.getStashUnit()), List.of(), false);
+			// The unit is next to the clue's emote spot, so the way there is the same
+			pathTo(unitTiles(unitClue, client.getLocalPlayer().getWorldLocation()), List.of(),
+				ClueDestinations.requiresWilderness(ClueDestinations.forClue(unitClue, null)), false);
 			return;
 		}
 
@@ -286,7 +292,7 @@ public class ShortestCluePlugin extends Plugin
 		List<Set<Integer>> requiredItems = requiredItems(clue, ClueItems.missing(itemSets, carried, notFound));
 		// The way to the bank for an item can start at or pass the clue's place. Else near is enough, as places aren't exact
 		boolean stayUp = requiredItems.stream().anyMatch(group -> Collections.disjoint(group, carried));
-		pathTo(newDests, requiredItems, stayUp);
+		pathTo(newDests, requiredItems, ClueDestinations.requiresWilderness(newDests), stayUp);
 		askAbout(itemSets, carried);
 	}
 
@@ -295,6 +301,19 @@ public class ShortestCluePlugin extends Plugin
 	{
 		return config.requireItems() && clue instanceof EmoteClue && stashUnits.isFilled(((EmoteClue) clue).getStashUnit())
 			&& !ClueItems.missing(ClueItems.sets(clue), carried, Set.of()).isEmpty();
+	}
+
+	/** Where to go for the emote clue's STASH unit. */
+	static Set<WorldPoint> unitTiles(EmoteClue clue, WorldPoint player)
+	{
+		STASHUnit unit = clue.getStashUnit();
+		if ((unit == STASHUnit.BARROWS_CHEST || unit == STASHUnit._7TH_CHAMBER_OF_JALSAVRAH)
+			&& unit.getWorldPoints()[0].distanceTo2D(player) > SAME_PLACE_TILES)
+		{
+			// The way in changes, so it's the entrance until the player is inside, like for the emote spot
+			return ClueDestinations.forClue(clue, null);
+		}
+		return StashUnits.tiles(unit);
 	}
 
 	/** Where the clue step goes now. */
@@ -357,7 +376,7 @@ public class ShortestCluePlugin extends Plugin
 		shortestPath.clearPath();
 	}
 
-	private void pathTo(Set<WorldPoint> targets, List<Set<Integer>> requiredItems, boolean stayUp)
+	private void pathTo(Set<WorldPoint> targets, List<Set<Integer>> requiredItems, boolean wildernessRequired, boolean stayUp)
 	{
 		if (targets.equals(this.currentDests) && requiredItems.equals(this.currentRequiredItems) && stayUp == this.currentStayUp)
 		{
@@ -367,8 +386,7 @@ public class ShortestCluePlugin extends Plugin
 		this.currentDests = new HashSet<>(targets);
 		this.currentRequiredItems = List.copyOf(requiredItems);
 		this.currentStayUp = stayUp;
-		shortestPath.requestPath(client.getLocalPlayer().getWorldLocation(), targets, requiredItems,
-			ClueDestinations.requiresWilderness(targets), stayUp);
+		shortestPath.requestPath(client.getLocalPlayer().getWorldLocation(), targets, requiredItems, wildernessRequired, stayUp);
 		if (keyOnMap != null && targets.equals(keyOnMap.npcLocations) && targets.size() > 1)
 		{
 			// Which spot the path goes to. After the path, which cancels the questions before it
