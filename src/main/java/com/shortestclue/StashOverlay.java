@@ -1,5 +1,8 @@
 package com.shortestclue;
 
+import static net.runelite.api.MenuAction.RUNELITE_OVERLAY_CONFIG;
+import static net.runelite.client.ui.overlay.OverlayManager.OPTION_CONFIGURE;
+
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import javax.inject.Inject;
@@ -21,6 +24,7 @@ class StashOverlay extends OverlayPanel
 		super(plugin);
 		this.plugin = plugin;
 		setPosition(OverlayPosition.TOP_LEFT);
+		addMenuEntry(RUNELITE_OVERLAY_CONFIG, OPTION_CONFIGURE, "Shortest Clue");
 	}
 
 	@Override
@@ -32,10 +36,10 @@ class StashOverlay extends OverlayPanel
 		}
 
 		panelComponent.getChildren().add(TitleComponent.builder()
-			.text("STASH unit: not known")
+			.text("Shortest Clue")
 			.build());
 		panelComponent.getChildren().add(LineComponent.builder()
-			.left("Read Watson's noticeboard in Hosidius or the S.T.A.S.H chart in your house to check it.")
+			.left("Read Watson's noticeboard or your study's STASH chart, or search the unit.")
 			.build());
 		return super.render(graphics);
 	}
