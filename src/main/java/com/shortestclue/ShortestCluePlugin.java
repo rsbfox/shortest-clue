@@ -247,7 +247,7 @@ public class ShortestCluePlugin extends Plugin
 		{
 			// The unit is next to the clue's emote spot, so the way there is the same
 			pathTo(unitTiles(unitClue, client.getLocalPlayer().getWorldLocation()), List.of(),
-				ClueDestinations.requiresWilderness(ClueDestinations.forClue(unitClue, null)), false);
+				ClueDestinations.requiresWilderness(ClueDestinations.forClue(unitClue, null)), true);
 			return;
 		}
 
@@ -290,8 +290,10 @@ public class ShortestCluePlugin extends Plugin
 
 		List<List<Set<Integer>>> itemSets = config.requireItems() ? itemSets(clue, killStep) : List.of();
 		List<Set<Integer>> requiredItems = requiredItems(clue, ClueItems.missing(itemSets, carried, notFound));
-		// The way to the bank for an item can start at or pass the clue's place. Else near is enough, as places aren't exact
-		boolean stayUp = requiredItems.stream().anyMatch(group -> Collections.disjoint(group, carried));
+		// The way to the bank for an item can start at or pass the clue's place, and an emote spot is often next to the
+		// unit its items came from. Else near is enough, as places aren't exact
+		boolean stayUp = clue == stashReturn.takenFor()
+			|| requiredItems.stream().anyMatch(group -> Collections.disjoint(group, carried));
 		pathTo(newDests, requiredItems, ClueDestinations.requiresWilderness(newDests), stayUp);
 		askAbout(itemSets, carried);
 	}

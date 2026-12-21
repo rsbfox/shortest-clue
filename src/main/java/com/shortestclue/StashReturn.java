@@ -102,6 +102,12 @@ public class StashReturn
 		}
 	}
 
+	/** The emote clue whose items were taken out of its unit and aren't back yet, or null. */
+	EmoteClue takenFor()
+	{
+		return takenFor;
+	}
+
 	/**
 	 * Each tick, with the current clue: the emote clue whose items to put back first, or null.
 	 */

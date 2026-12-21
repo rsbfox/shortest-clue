@@ -386,7 +386,7 @@ public class PathLifecycleTest
 		EmoteClue putBack = emoteClue(unit);
 		when(stashReturn.update(any(), any())).thenReturn(putBack);
 		tickWith(null);
-		verify(shortestPath).requestPath(PLAYER, Set.of(unit.getWorldPoints()), List.of(), false, false);
+		verify(shortestPath).requestPath(PLAYER, Set.of(unit.getWorldPoints()), List.of(), false, true);
 
 		when(stashReturn.update(any(), any())).thenReturn(null);
 		tickWith(null);
@@ -403,7 +403,7 @@ public class PathLifecycleTest
 		when(stashUnits.isFilled(iffie.getStashUnit())).thenReturn(true);
 		carry(ItemID.CHEFS_HAT);
 		tickWith(iffie);
-		verify(shortestPath).requestPath(PLAYER, unit, List.of(), false, false);
+		verify(shortestPath).requestPath(PLAYER, unit, List.of(), false, true);
 
 		carry(ItemID.CHEFS_HAT, ItemID.RED_CAPE);
 		tickWith(iffie);
@@ -418,12 +418,26 @@ public class PathLifecycleTest
 	}
 
 	@Test
+	public void theEmoteSpotNextToAStashUnitIsShownOnceTheItemsAreOut()
+	{
+		EmoteClue lair = emoteClue(STASHUnit.KING_BLACK_DRAGONS_LAIR);
+		Set<WorldPoint> spot = ClueDestinations.forClue(lair, null);
+		tickWith(lair);
+		verify(shortestPath).requestPath(PLAYER, spot, List.of(), true, false);
+
+		tickWith(clueWithoutLocation());
+		when(stashReturn.takenFor()).thenReturn(lair);
+		tickWith(lair);
+		verify(shortestPath).requestPath(PLAYER, spot, List.of(), true, true);
+	}
+
+	@Test
 	public void theTripToAUnitOnlyReachedThroughTheWildernessMayGoThere()
 	{
 		EmoteClue lair = emoteClue(STASHUnit.KING_BLACK_DRAGONS_LAIR);
 		when(stashReturn.update(any(), any())).thenReturn(lair);
 		tickWith(null);
-		verify(shortestPath).requestPath(PLAYER, Set.of(lair.getStashUnit().getWorldPoints()), List.of(), true, false);
+		verify(shortestPath).requestPath(PLAYER, Set.of(lair.getStashUnit().getWorldPoints()), List.of(), true, true);
 	}
 
 	@Test
@@ -454,7 +468,7 @@ public class PathLifecycleTest
 
 		when(config.requireItems()).thenReturn(true);
 		tickWith(iffie);
-		verify(shortestPath).requestPath(PLAYER, StashUnits.tiles(iffie.getStashUnit()), List.of(), false, false);
+		verify(shortestPath).requestPath(PLAYER, StashUnits.tiles(iffie.getStashUnit()), List.of(), false, true);
 		verify(stashOutline).show(iffie.getStashUnit(), "Take out");
 	}
 
