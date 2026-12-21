@@ -9,13 +9,12 @@ import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
  */
 class KeyMapPoint extends WorldMapPoint
 {
-	KeyMapPoint(WorldPoint worldPoint, BufferedImage keyImage, boolean snapToEdge)
+	KeyMapPoint(WorldPoint worldPoint, BufferedImage keyImage)
 	{
 		super(worldPoint, keyImage);
 		setName("Shortest Clue");
 		setTooltip("Get the key here");
-		// A step with several places would fill the map's edge
-		setSnapToEdge(snapToEdge);
-		setJumpOnClick(snapToEdge);
+		setSnapToEdge(true);
+		setJumpOnClick(true);
 	}
 }

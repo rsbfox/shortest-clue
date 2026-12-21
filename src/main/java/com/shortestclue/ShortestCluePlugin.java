@@ -1,6 +1,5 @@
 package com.shortestclue;
 
-import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -45,6 +44,8 @@ import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 public class ShortestCluePlugin extends Plugin
 {
 	private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ShortestCluePlugin.class);
+
+	private static final String KEY_QUERY = "shortestclue-key";
 
 	private static final String ITEMS_QUERY = "shortestclue-items";
 
@@ -280,6 +281,11 @@ public class ShortestCluePlugin extends Plugin
 		this.currentRequiredItems = List.copyOf(requiredItems);
 		shortestPath.requestPath(client.getLocalPlayer().getWorldLocation(), targets, requiredItems,
 			ClueDestinations.requiresWilderness(targets));
+		if (keyOnMap != null && targets.equals(keyOnMap.npcLocations) && targets.size() > 1)
+		{
+			// Which spot the path goes to. After the path, which cancels the questions before it
+			shortestPath.query(KEY_QUERY, client.getLocalPlayer().getWorldLocation(), targets, List.of());
+		}
 	}
 
 	@Subscribe
@@ -290,6 +296,10 @@ public class ShortestCluePlugin extends Plugin
 			return;
 		}
 		Map<String, Object> answer = event.getData();
+		if (KEY_QUERY.equals(answer.get("id")) && answer.get("target") instanceof WorldPoint)
+		{
+			markKeyAt((WorldPoint) answer.get("target"));
+		}
 		if (ITEMS_QUERY.equals(answer.get("id")))
 		{
 			if ("CANCELLED".equals(answer.get("reason")))
@@ -303,8 +313,8 @@ public class ShortestCluePlugin extends Plugin
 	}
 
 	/**
-	 * Puts the key on the world map where the NPCs that drop it are, or takes it off (null). The points are only
-	 * rebuilt when the step changes, so they don't flicker at the map's edge.
+	 * Puts the key on the world map where the NPC that drops it is, or takes it off (null). Only changed when the step
+	 * changes, so the key doesn't flicker at the map's edge.
 	 */
 	private void showKeyOnMap(KeySteps.KeyStep keyStep)
 	{
@@ -314,13 +324,19 @@ public class ShortestCluePlugin extends Plugin
 		}
 		keyOnMap = keyStep;
 		worldMapPointManager.removeIf(KeyMapPoint.class::isInstance);
-		if (keyStep != null && keyStep != KeySteps.CHICKEN_KEY_STEP)
+		if (keyStep != null && keyStep.npcLocations.size() == 1)
 		{
-			BufferedImage keyImage = itemManager.getImage(keyStep.keyItemId);
-			for (WorldPoint npcLocation : keyStep.npcLocations)
-			{
-				worldMapPointManager.add(new KeyMapPoint(npcLocation, keyImage, keyStep.npcLocations.size() == 1));
-			}
+			// With several spots, pathTo asks which one
+			keyStep.npcLocations.forEach(this::markKeyAt);
+		}
+	}
+
+	private void markKeyAt(WorldPoint npcLocation)
+	{
+		// The step may have moved on since Shortest Path was asked
+		if (keyOnMap != null && keyOnMap.npcLocations.contains(npcLocation))
+		{
+			worldMapPointManager.add(new KeyMapPoint(npcLocation, itemManager.getImage(keyOnMap.keyItemId)));
 		}
 	}
 

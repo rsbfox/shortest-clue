@@ -31,9 +31,6 @@ final class KeySteps
 		new WorldPoint(2736, 3562, 0) // Sinclair Mansion: the same
 	};
 
-	/** Any chicken drops this step's key, so its spots aren't marked on the world map. */
-	static final KeyStep CHICKEN_KEY_STEP = new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE004_KEY, CHICKENS);
-
 	static final Map<String, KeyStep> STEPS = Map.ofEntries(
 		// Guard, East Ardougne
 		Map.entry("In a town where thieves steal from stalls, search for some drawers in the upstairs of a house near the bank.",
@@ -62,7 +59,7 @@ final class KeySteps
 			new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE007_KEY, new WorldPoint(2794, 3185, 0))),
 		// Chicken, anywhere
 		Map.entry("In a town where everyone has perfect vision, seek some locked drawers in a house that sits opposite a workshop.",
-			CHICKEN_KEY_STEP),
+			new KeyStep(ItemID.TRAIL_CLUE_MEDIUM_RIDDLE004_KEY, CHICKENS)),
 		// Hill Giant, anywhere: Giant Pit near Shayzien (the game cache's tile), Edgeville Dungeon or Catacombs of
 		// Kourend (spawn tiles from the OSRS Wiki)
 		Map.entry("A graceful man of many colours, his crates must be full of many delights.",

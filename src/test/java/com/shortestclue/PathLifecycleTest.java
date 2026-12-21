@@ -1,9 +1,12 @@
 package com.shortestclue;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -38,9 +41,12 @@ import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.CoordinateClue;
 import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
 import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
+import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 /**
  * Drives the plugin tick by tick with mocked RuneLite services and checks what it asks Shortest Path to do.
@@ -59,6 +65,7 @@ public class PathLifecycleTest
 	private final ShortestClueConfig config = mock(ShortestClueConfig.class);
 	private final ShortestPathClient shortestPath = mock(ShortestPathClient.class);
 	private final KillOutlines killOutlines = mock(KillOutlines.class);
+	private final WorldMapPointManager worldMap = mock(WorldMapPointManager.class);
 	private ShortestCluePlugin plugin;
 
 	@Before
@@ -79,7 +86,7 @@ public class PathLifecycleTest
 			binder.bind(ShortestPathClient.class).toInstance(shortestPath);
 			binder.bind(KillOutlines.class).toInstance(killOutlines);
 			binder.bind(ItemManager.class).toInstance(mock(ItemManager.class));
-			binder.bind(WorldMapPointManager.class).toInstance(mock(WorldMapPointManager.class));
+			binder.bind(WorldMapPointManager.class).toInstance(worldMap);
 		}).getInstance(ShortestCluePlugin.class);
 	}
 
@@ -181,6 +188,39 @@ public class PathLifecycleTest
 		when(config.clearPathOnClueLost()).thenReturn(true);
 		tickWith(null);
 		verify(shortestPath).clearPath();
+	}
+
+	@Test
+	public void theKeyIsMarkedWhereThePathGoes()
+	{
+		KeySteps.STEPS.forEach((step, key) ->
+		{
+			clearInvocations(shortestPath, worldMap);
+			carry();
+			tickWith(CrypticClue.forText(step));
+			tickWith(CrypticClue.forText(step));
+			InOrder pathThenQuery = inOrder(shortestPath);
+			pathThenQuery.verify(shortestPath).requestPath(eq(PLAYER), eq(key.npcLocations), eq(List.of()), anyBoolean());
+			WorldPoint spot = key.npcLocations.iterator().next();
+			if (key.npcLocations.size() > 1)
+			{
+				pathThenQuery.verify(shortestPath).query("shortestclue-key", PLAYER, key.npcLocations, List.of());
+				verify(worldMap, never()).add(any());
+				answer("shortestclue-key", Map.of("reason", "CANCELLED"));
+				verify(worldMap, never()).add(any());
+				answer("shortestclue-key", Map.of("target", spot));
+			}
+			pathThenQuery.verifyNoMoreInteractions();
+			ArgumentCaptor<WorldMapPoint> mark = ArgumentCaptor.forClass(WorldMapPoint.class);
+			verify(worldMap).add(mark.capture());
+			assertEquals(spot, mark.getValue().getWorldPoint());
+
+			// Once the key is carried it's off the map, and an answer that comes late doesn't bring it back
+			carry(key.keyItemId);
+			tickWith(CrypticClue.forText(step));
+			answer("shortestclue-key", Map.of("target", spot));
+			verify(worldMap, times(1)).add(any());
+		});
 	}
 
 	@Test
