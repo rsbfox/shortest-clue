@@ -4,12 +4,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
 
 import com.google.inject.Provides;
@@ -38,7 +36,6 @@ import net.runelite.client.plugins.cluescrolls.ClueScrollPlugin;
 import net.runelite.client.plugins.cluescrolls.ClueScrollService;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.EmoteClue;
-import net.runelite.client.plugins.cluescrolls.clues.item.ItemRequirement;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 
@@ -108,7 +105,7 @@ public class ShortestCluePlugin extends Plugin
 	private boolean currentStayUp;
 
 	/** The item groups Shortest Path was last asked about, or null to ask again. */
-	private List<Set<Integer>> askedAbout;
+	private Set<Set<Integer>> askedAbout;
 
 	/** Those it found neither carried nor in the bank. */
 	private Set<Set<Integer>> notFound = Set.of();
@@ -117,12 +114,6 @@ public class ShortestCluePlugin extends Plugin
 	 * The key step whose key is on the world map, or null.
 	 */
 	private KeySteps.KeyStep keyOnMap;
-
-	private EmoteClue emoteItemsClue;
-
-	private Item[] emoteItemsCarried;
-
-	private List<Set<Integer>> emoteItems = List.of();
 
 	/**
 	 * Whether the emote clue's STASH unit is built but not known to be filled or empty.
@@ -255,8 +246,8 @@ public class ShortestCluePlugin extends Plugin
 			return;
 		}
 
-		List<Set<Integer>> itemsToBring = config.requireItems() ? itemsToBring(clue, killStep, carried) : List.of();
-		List<Set<Integer>> requiredItems = requiredItems(clue, itemsToBring);
+		List<List<Set<Integer>>> itemSets = config.requireItems() ? itemSets(clue, killStep) : List.of();
+		List<Set<Integer>> requiredItems = requiredItems(clue, ClueItems.missing(itemSets, carried, notFound));
 		// The way to the bank for an item can start at or pass the clue's place. Else near is enough, as places aren't exact
 		boolean stayUp = requiredItems.stream().anyMatch(group -> Collections.disjoint(group, carried));
 		if (!newDests.equals(this.currentDests) || !requiredItems.equals(this.currentRequiredItems)
@@ -264,7 +255,7 @@ public class ShortestCluePlugin extends Plugin
 		{
 			pathTo(newDests, requiredItems, stayUp);
 		}
-		askAbout(itemsToBring);
+		askAbout(itemSets, carried);
 	}
 
 	/** Where the clue step goes now. */
@@ -279,16 +270,19 @@ public class ShortestCluePlugin extends Plugin
 			: ClueDestinations.forClue(clue, clueScrollPlugin());
 	}
 
-	/** What the clue step needs and the player doesn't carry, as groups of which any one item will do. */
-	private List<Set<Integer>> itemsToBring(ClueScroll clue, KillSteps.KillStep killStep, Set<Integer> carried)
+	/** The sets of items that will do for the clue step, as groups: a set needs any one item of each of its groups. */
+	private List<List<Set<Integer>>> itemSets(ClueScroll clue, KillSteps.KillStep killStep)
 	{
-		if (clue instanceof EmoteClue)
+		if (killStep != null)
 		{
-			return emoteItems((EmoteClue) clue);
+			return List.of(killStep.items);
 		}
-		Set<Integer> asked = ClueItems.forClue(clue);
-		List<Set<Integer>> items = killStep != null ? killStep.items : asked != null ? List.of(asked) : List.of();
-		return items.stream().filter(group -> Collections.disjoint(group, carried)).collect(Collectors.toList());
+		if (clue instanceof EmoteClue && stashUnits.isFilled(((EmoteClue) clue).getStashUnit()))
+		{
+			// They wait in its unit
+			return List.of();
+		}
+		return ClueItems.sets(clue);
 	}
 
 	private List<Set<Integer>> requiredItems(ClueScroll clue, List<Set<Integer>> itemsToBring)
@@ -305,123 +299,17 @@ public class ShortestCluePlugin extends Plugin
 		return items;
 	}
 
-	/**
-	 * The emote clue's items Shortest Path brings: none when they wait in the clue's STASH unit.
-	 */
-	private List<Set<Integer>> emoteItems(EmoteClue clue)
+	/** Asks Shortest Path which of the items that aren't carried it finds. */
+	private void askAbout(List<List<Set<Integer>>> itemSets, Set<Integer> carried)
 	{
-		return stashUnits.isFilled(clue.getStashUnit()) ? List.of() : emoteItemsMissing(clue);
-	}
-
-	/**
-	 * The emote clue's items that the player neither wears nor carries, worked out again only when the clue or
-	 * those items change.
-	 */
-	private List<Set<Integer>> emoteItemsMissing(EmoteClue clue)
-	{
-		Item[] carried = carriedItems();
-		if (clue != emoteItemsClue || !Arrays.equals(carried, emoteItemsCarried))
-		{
-			emoteItemsClue = clue;
-			emoteItemsCarried = carried;
-			emoteItems = itemsNeeded(clue.getItemRequirements(), carried, client.getItemCount(),
-				id -> client.getItemDefinition(id).getNote() != -1);
-		}
-		return emoteItems;
-	}
-
-	/**
-	 * What the player wears, then what they carry, the way RuneLite's emote clue overlay checks them.
-	 */
-	private Item[] carriedItems()
-	{
-		Item[] worn = clueScrollPlugin().getEquippedItems() != null ? clueScrollPlugin().getEquippedItems() : new Item[0];
-		Item[] inventory = clueScrollPlugin().getInventoryItems() != null ? clueScrollPlugin().getInventoryItems() : new Item[0];
-		return withItems(worn, Arrays.asList(inventory));
-	}
-
-	/**
-	 * The items still needed for the requirements that what the player wears and carries doesn't meet, as groups:
-	 * every group is needed, and any one item of a group will do (e.g. any charge of a ring). When several sets
-	 * will do, one of them is asked for. A requirement no item can meet ("nothing on your head") is left out.
-	 * The bank isn't looked at: Shortest Path checks it, and visits a bank first when the items are there.
-	 *
-	 * @param noted whether an item id is a noted copy, which can't be worn, so it's never asked for
-	 */
-	static List<Set<Integer>> itemsNeeded(ItemRequirement[] requirements, Item[] carried, int itemCount, IntPredicate noted)
-	{
-		List<Set<Integer>> groups = new ArrayList<>();
-		for (ItemRequirement requirement : requirements)
-		{
-			if (requirement.fulfilledBy(carried))
-			{
-				continue;
-			}
-
-			List<Item> candidates = new ArrayList<>();
-			for (int id = 0; id < itemCount; id++)
-			{
-				if (requirement.fulfilledBy(id) && !noted.test(id))
-				{
-					candidates.add(new Item(id, 1));
-				}
-			}
-			if (!requirement.fulfilledBy(withItems(carried, candidates)))
-			{
-				continue;
-			}
-
-			// One way to meet it: keep only the items it can't do without, e.g. one item for "any of these"
-			List<Item> picked = new ArrayList<>(candidates);
-			for (Item item : candidates)
-			{
-				picked.remove(item);
-				if (!requirement.fulfilledBy(withItems(carried, picked)))
-				{
-					picked.add(item);
-				}
-			}
-
-			// Each picked item may be swapped for any item that does the same job, e.g. another charge
-			for (Item item : picked)
-			{
-				List<Item> others = new ArrayList<>(picked);
-				others.remove(item);
-				Set<Integer> group = new LinkedHashSet<>();
-				for (Item candidate : candidates)
-				{
-					others.add(candidate);
-					if (requirement.fulfilledBy(withItems(carried, others)))
-					{
-						group.add(candidate.getId());
-					}
-					others.remove(others.size() - 1);
-				}
-				groups.add(group);
-			}
-		}
-		return groups;
-	}
-
-	private static Item[] withItems(Item[] items, List<Item> more)
-	{
-		Item[] all = Arrays.copyOf(items, items.length + more.size());
-		for (int i = 0; i < more.size(); i++)
-		{
-			all[items.length + i] = more.get(i);
-		}
-		return all;
-	}
-
-	/** Asks Shortest Path which of these items it finds. */
-	private void askAbout(List<Set<Integer>> items)
-	{
+		Set<Set<Integer>> items = itemSets.stream().flatMap(List::stream)
+			.filter(group -> Collections.disjoint(group, carried)).collect(Collectors.toSet());
 		if (!items.isEmpty() && !items.equals(this.askedAbout))
 		{
 			this.askedAbout = items;
 			// The answer is the same for any place, but there's none for a place it can't reach, unlike this one
 			WorldPoint here = client.getLocalPlayer().getWorldLocation();
-			shortestPath.query(ITEMS_QUERY, here, Set.of(here), items);
+			shortestPath.query(ITEMS_QUERY, here, Set.of(here), List.copyOf(items));
 		}
 	}
 

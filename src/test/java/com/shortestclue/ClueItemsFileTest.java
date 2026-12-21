@@ -2,6 +2,7 @@ package com.shortestclue;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -10,12 +11,15 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import net.runelite.api.Item;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.client.plugins.cluescrolls.clues.EmoteClue;
 import net.runelite.client.plugins.cluescrolls.clues.FaloTheBardClue;
 import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
 import net.runelite.client.plugins.cluescrolls.clues.item.ItemRequirement;
@@ -33,28 +37,50 @@ public class ClueItemsFileTest
 	/** Above the game's highest item id. */
 	private static final int ITEM_COUNT = 40000;
 
-	/** Items the wiki says Falo accepts and RuneLite doesn't list, by the text of his step. */
-	private static final Map<String, List<Integer>> WIKI_ITEMS = Map.of(
-		"A blood red weapon, a strong curved sword, found on the island of primate lords.",
-		List.of(ItemID.BH_DRAGON_SCIMITAR_CORRUPTED),
-		"A bow of elven craft was made, it shimmers bright, but will soon fade.",
-		List.of(ItemID.CRYSTAL_BOW_INACTIVE),
-		"Penance healers runners and more, obtaining this body often gives much deplore.",
-		List.of(ItemID.BH_BARBASSAULT_PENANCE_FIGHTER_TORSO_CORRUPTED,
+	/** Versions of an item the wiki says Falo takes too, and RuneLite doesn't list. */
+	private static final Map<Integer, List<Integer>> FALO_TAKES_TOO = Map.of(
+		ItemID.DRAGON_SCIMITAR, List.of(ItemID.BH_DRAGON_SCIMITAR_CORRUPTED),
+		ItemID.CRYSTAL_BOW, List.of(ItemID.CRYSTAL_BOW_INACTIVE),
+		ItemID.BARBASSAULT_PENANCE_FIGHTER_TORSO, List.of(ItemID.BH_BARBASSAULT_PENANCE_FIGHTER_TORSO_CORRUPTED,
 			ItemID.BH_BARBASSAULT_PENANCE_FIGHTER_TORSO_CORRUPTED_TROUVER));
+
+	/** The same for emote clues. */
+	private static final Map<Integer, List<Integer>> EMOTE_CLUES_TAKE_TOO = Map.ofEntries(
+		Map.entry(ItemID.AMULET_OF_GLORY_4, List.of(ItemID.AMULET_OF_GLORY_INF)),
+		Map.entry(ItemID.DRAGON_2H_SWORD, List.of(ItemID.BH_DRAGON_2H_SWORD_CORRUPTED)),
+		Map.entry(ItemID.DRAGON_AXE, List.of(ItemID.TRAILBLAZER_RELOADED_AXE_NO_INFERNAL)),
+		Map.entry(ItemID.DRAGON_BOOTS, List.of(ItemID.BH_DRAGON_BOOTS_CORRUPTED, ItemID.AVERNIC_TREADS_MELEE,
+			ItemID.AVERNIC_TREADS_MELEE_RANGED, ItemID.AVERNIC_TREADS_MELEE_MAGIC, ItemID.AVERNIC_TREADS_MAX)),
+		Map.entry(ItemID.DRAGON_CHAINBODY, List.of(ItemID.BH_DRAGON_CHAINBODY_CORRUPTED)),
+		Map.entry(ItemID.DRAGON_MED_HELM, List.of(ItemID.BH_DRAGON_MED_HELM_CORRUPTED)),
+		Map.entry(ItemID.DRAGON_PARRYINGDAGGER, List.of(ItemID.DRAGON_PARRYINGDAGGER_T_TROUVER)),
+		Map.entry(ItemID.DRAGON_PLATESKIRT, List.of(ItemID.BH_DRAGON_PLATESKIRT_CORRUPTED)),
+		Map.entry(ItemID.DRAGON_SPEAR, List.of(ItemID.BH_DRAGON_SPEAR_CORRUPTED)),
+		Map.entry(ItemID.DRAGON_SQ_SHIELD, List.of(ItemID.BH_DRAGON_SQ_SHIELD_CORRUPTED)),
+		Map.entry(ItemID.FRIS_KINGLY_HELM, List.of(ItemID.BH_FRIS_KINGLY_HELM_CORRUPTED)),
+		Map.entry(ItemID.IBANSTAFF, List.of(ItemID.IBAN_STAFF_ORN, ItemID.IBAN_STAFF_UPGRADED_ORN)),
+		Map.entry(ItemID.PIRATE_BANDANNA, List.of(ItemID.PIRATE_BANDANA_EYEPATCH, ItemID.PIRATE_BANDANA_EYEPATCH_RED,
+			ItemID.PIRATE_BANDANA_EYEPATCH_BLUE, ItemID.PIRATE_BANDANA_EYEPATCH_BROWN)));
 
 	@Test
 	public void theFileHasTheItemsRuneLiteAccepts() throws IOException, ReflectiveOperationException
 	{
 		List<String> lines = new ArrayList<>();
-		lines.add("# Clue\tItems (| any of these)");
+		lines.add("# Clue\tItems (| any of these, & all of these)");
 
 		Set<Integer> noted = notedItems();
+		Set<String> emote = new TreeSet<>();
+		for (EmoteClue clue : clues(EmoteClue.class))
+		{
+			emote.addAll(rows(clue.getText(), noted, EMOTE_CLUES_TAKE_TOO, clue.getItemRequirements()));
+		}
+		lines.add("# Emote clues\t");
+		lines.addAll(emote);
+
 		Set<String> falo = new TreeSet<>();
 		for (FaloTheBardClue clue : clues(FaloTheBardClue.class))
 		{
-			assertEquals(clue.getText(), 1, clue.getItemRequirements().length);
-			falo.add(clue.getText() + "\t" + group(clue.getItemRequirements()[0], noted) + wikiItems(clue));
+			falo.addAll(rows(clue.getText(), noted, FALO_TAKES_TOO, clue.getItemRequirements()));
 		}
 		lines.add("# Falo the Bard\t");
 		lines.addAll(falo);
@@ -65,7 +91,7 @@ public class ClueItemsFileTest
 			// Sherlock's challenges have no item to return with
 			if (clue.getReturnItem() != null)
 			{
-				charlie.add(clue.getRawChallenge() + "\t" + group(clue.getReturnItem(), noted));
+				charlie.addAll(rows(clue.getRawChallenge(), noted, Map.of(), clue.getReturnItem()));
 			}
 		}
 		lines.add("# Charlie the Tramp\t");
@@ -83,37 +109,122 @@ public class ClueItemsFileTest
 	@Test
 	public void anyVersionOfTheItemWillDo()
 	{
-		assertEquals(Set.of(ItemID.DRAGON_SCIMITAR, ItemID.DRAGON_SCIMITAR_ORNAMENT, ItemID.BH_DRAGON_SCIMITAR_CORRUPTED),
-			ClueItems.forClue(FaloTheBardClue.forText(
+		assertEquals(List.of(List.of(Set.of(ItemID.DRAGON_SCIMITAR, ItemID.DRAGON_SCIMITAR_ORNAMENT,
+			ItemID.BH_DRAGON_SCIMITAR_CORRUPTED))),
+			ClueItems.sets(FaloTheBardClue.forText(
 				"A blood red weapon, a strong curved sword, found on the island of primate lords.")));
 	}
 
-	/** Every item that meets the requirement: "1704|1706". */
-	private static String group(ItemRequirement requirement, Set<Integer> noted)
+	/** A row for each set of items that meets the requirements; none when they need no items. */
+	private static List<String> rows(String clueText, Set<Integer> noted, Map<Integer, List<Integer>> takesToo,
+		ItemRequirement... requirements)
 	{
-		List<Integer> items = new ArrayList<>();
+		List<String> sets = List.of("");
+		for (ItemRequirement requirement : requirements)
+		{
+			// "Nothing on your head" is met without items
+			if (requirement.fulfilledBy(new Item[0]))
+			{
+				continue;
+			}
+			Set<List<Set<Integer>>> ways = new LinkedHashSet<>();
+			addSets(requirement, candidates(requirement, noted), ways);
+			assertFalse("no items found for: " + clueText, ways.isEmpty());
+			sets = sets.stream()
+				.flatMap(set -> ways.stream().map(way -> (set.isEmpty() ? "" : set + "&") + written(way, takesToo)))
+				.collect(Collectors.toList());
+		}
+		return sets.stream().filter(set -> !set.isEmpty()).map(set -> clueText + "\t" + set).collect(Collectors.toList());
+	}
+
+	/** The ids of each group and those that will do too: "1704|1706&1099". */
+	private static String written(List<Set<Integer>> groups, Map<Integer, List<Integer>> takesToo)
+	{
+		List<String> written = new ArrayList<>();
+		for (Set<Integer> group : groups)
+		{
+			Set<Integer> ids = new LinkedHashSet<>(group);
+			group.forEach(id -> takesToo.getOrDefault(id, List.of()).forEach(version ->
+				assertTrue("RuneLite lists item " + version + " now, so remove it here", ids.add(version))));
+			written.add(ids.stream().map(String::valueOf).collect(Collectors.joining("|")));
+		}
+		return String.join("&", written);
+	}
+
+	/** The items that may play a part in meeting the requirement. */
+	private static List<Item> candidates(ItemRequirement requirement, Set<Integer> noted)
+	{
+		List<Item> items = new ArrayList<>();
 		for (int id = 0; id < ITEM_COUNT; id++)
 		{
 			// RuneLite's ranges of items hold the noted copies too, which clues don't accept
 			if (requirement.fulfilledBy(id) && !noted.contains(id))
 			{
-				items.add(id);
+				items.add(new Item(id, 1));
 			}
 		}
-		return items.stream().map(String::valueOf).collect(Collectors.joining("|"));
+		return items;
 	}
 
-	/** The step's {@link #WIKI_ITEMS}, to add to the end of its row. */
-	private static String wikiItems(FaloTheBardClue clue)
+	/**
+	 * Adds the set these candidates give, then, unless it was found before, those they give without any one of its
+	 * groups.
+	 */
+	private static void addSets(ItemRequirement requirement, List<Item> candidates, Set<List<Set<Integer>>> sets)
 	{
-		StringBuilder items = new StringBuilder();
-		for (int id : WIKI_ITEMS.getOrDefault(clue.getText(), List.of()))
+		if (!meets(requirement, candidates))
 		{
-			assertFalse("RuneLite lists item " + id + " now, so remove it from WIKI_ITEMS",
-				clue.getItemRequirements()[0].fulfilledBy(id));
-			items.append('|').append(id);
+			return;
 		}
-		return items.toString();
+		List<Set<Integer>> set = oneSet(requirement, candidates);
+		if (sets.add(set))
+		{
+			for (Set<Integer> group : set)
+			{
+				addSets(requirement, candidates.stream().filter(item -> !group.contains(item.getId()))
+					.collect(Collectors.toList()), sets);
+			}
+		}
+	}
+
+	/** The groups of one way to meet the requirement with these candidates. */
+	private static List<Set<Integer>> oneSet(ItemRequirement requirement, List<Item> candidates)
+	{
+		// Keep only the items it can't do without, e.g. one item for "any of these"
+		List<Item> picked = new ArrayList<>(candidates);
+		for (Item item : candidates)
+		{
+			picked.remove(item);
+			if (!meets(requirement, picked))
+			{
+				picked.add(item);
+			}
+		}
+
+		// Each picked item may be swapped for any item that does the same job, e.g. another charge
+		List<Set<Integer>> groups = new ArrayList<>();
+		for (Item item : picked)
+		{
+			List<Item> others = new ArrayList<>(picked);
+			others.remove(item);
+			Set<Integer> group = new LinkedHashSet<>();
+			for (Item candidate : candidates)
+			{
+				others.add(candidate);
+				if (meets(requirement, others))
+				{
+					group.add(candidate.getId());
+				}
+				others.remove(others.size() - 1);
+			}
+			groups.add(group);
+		}
+		return groups;
+	}
+
+	private static boolean meets(ItemRequirement requirement, List<Item> items)
+	{
+		return requirement.fulfilledBy(items.toArray(new Item[0]));
 	}
 
 	private static Set<Integer> notedItems() throws IllegalAccessException

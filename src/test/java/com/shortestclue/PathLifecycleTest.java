@@ -5,6 +5,7 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -15,11 +16,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.inject.Guice;
+import java.lang.reflect.Field;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import net.runelite.api.Client;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
@@ -43,8 +48,10 @@ import net.runelite.client.plugins.cluescrolls.ClueScrollService;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.CoordinateClue;
 import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
+import net.runelite.client.plugins.cluescrolls.clues.EmoteClue;
 import net.runelite.client.plugins.cluescrolls.clues.FaloTheBardClue;
 import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
+import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
@@ -70,6 +77,7 @@ public class PathLifecycleTest
 	private final ShortestClueConfig config = mock(ShortestClueConfig.class);
 	private final ShortestPathClient shortestPath = mock(ShortestPathClient.class);
 	private final KillOutlines killOutlines = mock(KillOutlines.class);
+	private final StashUnits stashUnits = mock(StashUnits.class);
 	private final WorldMapPointManager worldMap = mock(WorldMapPointManager.class);
 	private ShortestCluePlugin plugin;
 
@@ -97,6 +105,7 @@ public class PathLifecycleTest
 			binder.bind(EventBus.class).toInstance(mock(EventBus.class));
 			binder.bind(OverlayManager.class).toInstance(mock(OverlayManager.class));
 			binder.bind(StashOverlay.class).toInstance(mock(StashOverlay.class));
+			binder.bind(StashUnits.class).toInstance(stashUnits);
 		}).getInstance(ShortestCluePlugin.class);
 	}
 
@@ -113,12 +122,40 @@ public class PathLifecycleTest
 		when(client.getItemContainer(InventoryID.INV)).thenReturn(inventory);
 	}
 
+	/** Shortest Path's answer to the last question about items, when these are the ones it finds. */
+	@SuppressWarnings("unchecked")
+	private void shortestPathFinds(Integer... itemIds)
+	{
+		ArgumentCaptor<List<Set<Integer>>> asked = ArgumentCaptor.forClass(List.class);
+		verify(shortestPath, atLeastOnce()).query(eq("shortestclue-items"), any(), any(), asked.capture());
+		List<List<Integer>> missing = asked.getValue().stream()
+			.filter(group -> Collections.disjoint(group, List.of(itemIds))).map(List::copyOf).collect(Collectors.toList());
+		answer("shortestclue-items", Map.of("reason", "TARGET_REACHED", "missingItems", missing));
+	}
+
 	/** Shortest Path's answer to one of the plugin's questions. */
 	private void answer(String question, Map<String, Object> answer)
 	{
 		Map<String, Object> data = new HashMap<>(answer);
 		data.put("id", question);
 		plugin.onPluginMessage(new PluginMessage("shortestpath", "result", data));
+	}
+
+	/** RuneLite's emote clue for this unit. */
+	@SuppressWarnings("unchecked")
+	static EmoteClue emoteClue(STASHUnit unit)
+	{
+		try
+		{
+			Field clues = EmoteClue.class.getDeclaredField("CLUES");
+			clues.setAccessible(true);
+			return ((Collection<EmoteClue>) clues.get(null)).stream()
+				.filter(clue -> clue.getStashUnit() == unit).findFirst().orElseThrow();
+		}
+		catch (ReflectiveOperationException e)
+		{
+			throw new AssertionError(e);
+		}
 	}
 
 	private static ClueScroll clueAt(WorldPoint location)
@@ -338,11 +375,43 @@ public class PathLifecycleTest
 	}
 
 	@Test
+	public void anEmoteCluesItemsAreBroughtUnlessTheyWaitInItsUnit()
+	{
+		EmoteClue iffie = EmoteClue.forText("Cheer at Iffie Nitter. Equip a chef hat and a red cape.");
+		Set<WorldPoint> spot = ClueDestinations.forClue(iffie, null);
+		when(config.requireItems()).thenReturn(true);
+		carry(ItemID.CHEFS_HAT);
+		tickWith(iffie);
+		verify(shortestPath).requestPath(PLAYER, spot,
+			ClueItems.missing(ClueItems.sets(iffie), Set.of(ItemID.CHEFS_HAT), Set.of()), false, true);
+
+		when(stashUnits.isFilled(iffie.getStashUnit())).thenReturn(true);
+		tickWith(iffie);
+		verify(shortestPath).requestPath(PLAYER, spot, List.of(), false, false);
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	public void theFullBarrowsSetShortestPathFindsIsBrought()
+	{
+		EmoteClue barrows = emoteClue(STASHUnit.BARROWS_CHEST);
+		when(config.requireItems()).thenReturn(true);
+		tickWith(barrows);
+		shortestPathFinds(ItemID.BARROWS_VERAC_WEAPON, ItemID.BARROWS_VERAC_HEAD, ItemID.BARROWS_VERAC_BODY,
+			ItemID.BARROWS_VERAC_LEGS);
+		tickWith(barrows);
+		ArgumentCaptor<List<Set<Integer>>> items = ArgumentCaptor.forClass(List.class);
+		verify(shortestPath, atLeastOnce()).requestPath(any(), any(), items.capture(), anyBoolean(), anyBoolean());
+		assertEquals(4, items.getValue().size());
+		assertTrue(items.getValue().stream().anyMatch(group -> group.contains(ItemID.BARROWS_VERAC_WEAPON)));
+	}
+
+	@Test
 	public void anItemShortestPathDoesNotFindIsNamedByOneOfItsKinds()
 	{
 		when(config.requireItems()).thenReturn(true);
 		tickWith(SPECTRES);
-		answer("shortestclue-items", Map.of("missingItems", List.of(List.copyOf(SPECTRES_STEP.items.get(0)))));
+		shortestPathFinds();
 		tickWith(SPECTRES);
 		verify(shortestPath).requestPath(PLAYER, SPECTRES_STEP.places, List.of(Set.of(ItemID.SLAYER_NOSEPEG)), false, true);
 	}
@@ -353,7 +422,7 @@ public class PathLifecycleTest
 		when(config.requireItems()).thenReturn(true);
 		tickWith(SPECTRES);
 		tickWith(SPECTRES);
-		answer("shortestclue-items", Map.of("missingItems", List.of()));
+		shortestPathFinds(ItemID.SLAYER_NOSEPEG);
 		tickWith(SPECTRES);
 		verify(shortestPath, times(1)).query(eq("shortestclue-items"), any(), any(), eq(SPECTRES_STEP.items));
 		answer("shortestclue-items", Map.of("reason", "CANCELLED"));
