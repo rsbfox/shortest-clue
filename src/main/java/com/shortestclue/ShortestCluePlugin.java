@@ -38,6 +38,8 @@ import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.EmoteClue;
 import net.runelite.client.plugins.cluescrolls.clues.HotColdClue;
 import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
+import net.runelite.client.plugins.cluescrolls.clues.hotcold.HotColdLocation;
+import net.runelite.client.plugins.cluescrolls.clues.hotcold.HotColdSolver;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 
@@ -176,7 +178,6 @@ public class ShortestCluePlugin extends Plugin
 		overlayManager.add(stashOverlay);
 		overlayManager.add(stashOutline);
 		eventBus.register(hotCold);
-		hotCold.setQuerySender(this::askForRoute);
 		overlayManager.add(feelOverlay);
 		killOutlines.startUp();
 		clientThread.invoke(() ->
@@ -206,7 +207,7 @@ public class ShortestCluePlugin extends Plugin
 		clearPathIfOurs();
 		eventBus.unregister(hotCold);
 		overlayManager.remove(feelOverlay);
-		hotCold.update(null, false);
+		hotCold.update(null, Set.of());
 		killOutlines.shutDown();
 		showKeyOnMap(null);
 		eventBus.unregister(stashUnits);
@@ -238,8 +239,7 @@ public class ShortestCluePlugin extends Plugin
 		ClueScroll clue = this.clueOverride != null ? this.clueOverride : clueService.getClue();
 		Set<Integer> carried = itemIds(client.getItemContainer(InventoryID.WORN), client.getItemContainer(InventoryID.INV));
 		// With hot/cold help off, a hot/cold clue paths to its spots like any other clue with several places
-		hotCold.update(config.hotColdHelp() ? clue : null,
-			clue instanceof HotColdClue && !Collections.disjoint(HotColdHelper.DEVICES, carried));
+		hotCold.update(config.hotColdHelp() ? clue : null, carried);
 		KillSteps.KillStep killStep = killSteps.current(clue, carried);
 		killOutlines.show(killStep == null ? Set.of() : killStep.npcIds);
 		KeySteps.KeyStep keyStep = KeySteps.current(clue, carried);
@@ -281,7 +281,8 @@ public class ShortestCluePlugin extends Plugin
 
 		if (clue instanceof HotColdClue && hotCold.waiting())
 		{
-			// A new path now would cancel Shortest Path's answers about the teleports to try
+			// A new path now would cancel Shortest Path's answers about the ways to the spots
+			clearPathIfOurs();
 			return;
 		}
 
@@ -348,16 +349,20 @@ public class ShortestCluePlugin extends Plugin
 			// Get the key first; once it is picked up, the path goes on to the chest
 			return keyStep.npcLocations;
 		}
-		HotColdPlanner.Plan feel = clue instanceof HotColdClue ? hotCold.plan() : null;
-		if (feel != null && feel.feelAt != null)
-		{
-			// The tile to feel the strange device on next; once no reading clears enough, the spots still possible
-			return Set.of(feel.feelAt);
-		}
 		if (clue instanceof HotColdClue)
 		{
-			// The spots still possible, those in the Wilderness only when every one left is there
-			return new HashSet<>(HotColdPlanner.outsideWildernessFirst(ClueDestinations.forClue(clue, clueScrollPlugin())));
+			if (hotCold.feelTile() != null)
+			{
+				// The tile to feel the strange device on next; once no reading helps, the spots still possible
+				return Set.of(hotCold.feelTile());
+			}
+			HotColdSolver solver = ((HotColdClue) clue).getHotColdSolver();
+			if (solver.getLastWorldPoint() != null)
+			{
+				return HotColdPlanner.outsideWildernessFirst(solver.getPossibleLocations()).stream()
+					.map(HotColdLocation::getWorldPoint).collect(Collectors.toSet());
+			}
+			// Else RuneLite's place is who gives the device
 		}
 		return killStep != null && !killStep.places.isEmpty() ? killStep.places
 			: ClueDestinations.forClue(clue, clueScrollPlugin());
@@ -381,7 +386,7 @@ public class ShortestCluePlugin extends Plugin
 		// On a hot/cold clue, the spade waits until the path goes to a spot to dig instead of a tile to feel on
 		// A digging dog following the player does the spade's job
 		if (config.requireItems() && clue.isRequiresSpade() && !DiggingDogs.canDig(client.getFollower())
-			&& !(clue instanceof HotColdClue && hotCold.feeling()))
+			&& !(clue instanceof HotColdClue && hotCold.feelTile() != null))
 		{
 			// Any spade can dig, including the Eastfloor spade from the 2023 Easter event
 			items.add(Set.of(ItemID.SPADE, ItemID.EASTER23_SPADE));
@@ -431,19 +436,6 @@ public class ShortestCluePlugin extends Plugin
 		}
 	}
 
-	/**
-	 * Asks Shortest Path, without showing a path, for the route to the nearest of these targets. It answers with a
-	 * "result" message carrying this id.
-	 */
-	private void askForRoute(String id, Set<WorldPoint> targets)
-	{
-		if (client.getLocalPlayer() == null)
-		{
-			return;
-		}
-		shortestPath.query(id, client.getLocalPlayer().getWorldLocation(), targets, List.of());
-	}
-
 	@Subscribe
 	public void onPluginMessage(final PluginMessage event)
 	{
@@ -455,10 +447,6 @@ public class ShortestCluePlugin extends Plugin
 		if (KEY_QUERY.equals(answer.get("id")) && answer.get("target") instanceof WorldPoint)
 		{
 			markKeyAt((WorldPoint) answer.get("target"));
-		}
-		if (hotCold.onResult(answer))
-		{
-			return;
 		}
 		if (ITEMS_QUERY.equals(answer.get("id")))
 		{

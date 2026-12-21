@@ -50,6 +50,7 @@ import net.runelite.client.plugins.cluescrolls.clues.CoordinateClue;
 import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
 import net.runelite.client.plugins.cluescrolls.clues.EmoteClue;
 import net.runelite.client.plugins.cluescrolls.clues.FaloTheBardClue;
+import net.runelite.client.plugins.cluescrolls.clues.HotColdClue;
 import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
 import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -65,6 +66,8 @@ import org.mockito.InOrder;
  */
 public class PathLifecycleTest
 {
+	private static final String HOT_COLD = "Buried beneath the ground, who knows where it's found. Lucky for you,"
+		+ " A man called Reldo may have a clue.";
 	private static final WorldPoint PLAYER = new WorldPoint(3222, 3218, 0);
 	private static final WorldPoint VARROCK = new WorldPoint(3212, 3428, 0);
 	private static final CrypticClue SPECTRES =
@@ -523,5 +526,19 @@ public class PathLifecycleTest
 		String step = "Scattered coins and gems fill the floor. The chest you seek is in the north east.";
 		tickWith(CrypticClue.forText(step));
 		verify(shortestPath).requestPath(PLAYER, KeySteps.STEPS.get(step).npcLocations, List.of(), true, false);
+	}
+
+	@Test
+	public void noPathIsShownWhileAskingForHotColdRoutes()
+	{
+		tickWith(clueAt(VARROCK));
+		clearInvocations(shortestPath);
+		when(config.hotColdHelp()).thenReturn(true);
+		carry(ItemID.BEGINNER_DEVICE);
+		HotColdClue clue = HotColdClue.forText(HOT_COLD, -1);
+		tickWith(clue);
+		tickWith(clue);
+		verify(shortestPath, times(1)).clearPath();
+		verify(shortestPath, never()).requestPath(any(), any(), any(), anyBoolean(), anyBoolean());
 	}
 }

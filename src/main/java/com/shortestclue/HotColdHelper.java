@@ -1,30 +1,29 @@
 package com.shortestclue;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.BiConsumer;
-import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
-import net.runelite.api.CollisionData;
-import net.runelite.api.CollisionDataFlag;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
+import net.runelite.api.coords.WorldArea;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.PluginMessage;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.HotColdClue;
 import net.runelite.client.plugins.cluescrolls.clues.hotcold.HotColdArea;
@@ -35,70 +34,63 @@ import net.runelite.client.plugins.cluescrolls.clues.hotcold.HotColdTemperature;
 /**
  * Hot/cold clues: where to feel the strange device next ({@link HotColdPlanner}). It keeps the readings of the clue
  * RuneLite's solver is narrowing down, and after each reading asks Shortest Path, without showing anything, for the
- * route to each area's remaining spots: a route's teleports land where the player can get quickly, and those landing
- * tiles are the places tried for the next reading.
+ * route to each area's remaining spots, or to each spot once few are left: the tiles along those routes, after its
+ * teleports too, are the places tried for the next reading.
  */
 @Singleton
 class HotColdHelper
 {
-	static final Set<Integer> DEVICES = Set.of(ItemID.MASTER_DEVICE, ItemID.BEGINNER_DEVICE);
+	private static final Set<Integer> DEVICES = Set.of(ItemID.MASTER_DEVICE, ItemID.BEGINNER_DEVICE);
 	private static final String QUERY_PREFIX = "shortestclue-hotcold-";
-	/** A transport moving the player at least this far counts as a teleport whose landing tile can be used. */
+	/** A transport moving the player at least this far counts as a teleport. */
 	private static final int TELEPORT_DISTANCE = 30;
-	/** Shortest Path cancels queries when it shows a new path; each is asked again this many times. */
-	private static final int QUERY_RETRIES = 3;
 	/** Queries with no answer by then (no Shortest Path, say) are given up, so the path isn't held up. */
 	private static final int QUERY_TICKS = 20;
+	/**
+	 * With this many spots left or fewer, each gets a route of its own. Shortest Path works them out one at a time, and
+	 * the 12 areas on the main map already take this many.
+	 */
+	static final int ROUTE_PER_SPOT = 12;
 	/** Hot/cold spots are all on the main map, below this y; caves, houses and instances are above it. */
 	private static final int MAIN_MAP_TOP = 4200;
-	/** A Feel tile further than this from the player is worked out again; nearer, it stays until the reading. */
-	private static final int KEEP_STEP_DISTANCE = 2;
+	/** Landing this near a tile of the routes, the player is still on them. */
+	private static final int ON_ROUTE_DISTANCE = 5;
+	/** Running moves the player two tiles a tick. */
+	private static final double TICKS_PER_TILE = 0.5;
 
 	private final Client client;
-	private final ShortestClueConfig config;
+	private final ShortestPathClient shortestPath;
 
-	/** Posts a query: its id and its targets. */
-	private BiConsumer<String, Set<WorldPoint>> postQuery;
-
-	/** The solver the readings and landings belong to; a new one (the clue read again) starts over. */
+	/** The solver the readings and routes belong to; a new one (the clue read again) starts over. */
 	private HotColdSolver solver;
 	private HotColdClue clue;
 	private final List<HotColdPlanner.Reading> readings = new ArrayList<>();
-	/** What the landings were asked for: the spots left and the last reading's tile. */
+	/** What the routes were asked for: the spots left and the last reading's tile. */
 	private int askedCount = -1;
 	private WorldPoint askedLast;
-	private final Map<WorldPoint, HotColdPlanner.Place> landings = new LinkedHashMap<>();
+	/** The tiles along the routes, with the ticks to get to each. */
+	private final Map<WorldPoint, Double> places = new HashMap<>();
 	/** Queries waiting for an answer, by id: their targets. */
 	private final Map<String, Set<WorldPoint>> pending = new HashMap<>();
-	private final Map<String, Integer> tries = new HashMap<>();
 	private int queryCount;
 	private int askedTick;
 
-	private volatile HotColdPlanner.Plan plan;
-	/** The step tile chosen since the last reading, kept while the player walks onto it. */
-	private HotColdPlanner.Plan step;
-	/** The best teleport (or null) and what it was worked out for. */
-	private List<Object> teleportKey;
-	private HotColdPlanner.Plan teleportPlan;
+	/** Where to feel the device next; null when nowhere (yet). */
+	private WorldPoint feelTile;
+	/** Whether the tile was chosen for the readings so far: it stays until the next one. */
+	private boolean chosen;
+	/** Where the player was a tick ago. */
+	private WorldPoint playerBefore;
 
 	@Inject
-	HotColdHelper(Client client, ShortestClueConfig config)
+	HotColdHelper(Client client, ShortestPathClient shortestPath)
 	{
 		this.client = client;
-		this.config = config;
+		this.shortestPath = shortestPath;
 	}
 
-	void setQuerySender(BiConsumer<String, Set<WorldPoint>> postQuery)
-	{
-		this.postQuery = postQuery;
-	}
-
-	/**
-	 * Works out what to do next for this clue, once a tick on the client thread. Null clears it.
-	 *
-	 * @param carriesDevice whether the player has the strange device
-	 */
-	void update(@Nullable ClueScroll clue, boolean carriesDevice)
+	/** Works out where to feel the device next for this clue, once a tick on the client thread. Null clears it. */
+	void update(@Nullable ClueScroll clue, Set<Integer> carried)
 	{
 		if (!(clue instanceof HotColdClue) || client.getLocalPlayer() == null)
 		{
@@ -115,55 +107,48 @@ class HotColdHelper
 		this.clue = hotCold;
 		Set<HotColdLocation> remaining = current.getPossibleLocations();
 		WorldPoint last = current.getLastWorldPoint();
-		if (!carriesDevice && last == null)
+		if (last == null && Collections.disjoint(carried, DEVICES))
 		{
 			// The device comes first, from Reldo or Jorral
-			this.plan = null;
+			this.feelTile = null;
+			this.askedCount = -1;
 			return;
 		}
 
-		if (remaining.size() != this.askedCount || !Objects.equals(last, this.askedLast))
+		WorldPoint player = client.getLocalPlayer().getWorldLocation();
+		boolean teleported = this.playerBefore != null && this.playerBefore.distanceTo2D(player) >= TELEPORT_DISTANCE;
+		this.playerBefore = player;
+		boolean newReading = remaining.size() != this.askedCount || !Objects.equals(last, this.askedLast);
+		if (newReading || teleported && offRoutes(player))
 		{
 			this.askedCount = remaining.size();
 			this.askedLast = last;
-			this.step = null;
-			askForLandings(remaining);
+			this.feelTile = null;
+			this.chosen = false;
+			askForRoutes(remaining);
 		}
 		if (!this.pending.isEmpty() && client.getTickCount() - this.askedTick > QUERY_TICKS)
 		{
 			this.pending.clear();
 		}
-
-		WorldPoint player = client.getLocalPlayer().getWorldLocation();
-		if (this.step != null && this.step.feelAt.distanceTo2D(player) <= KEEP_STEP_DISTANCE
-			&& this.step.feelAt.getPlane() == player.getPlane())
+		if (this.chosen || !this.pending.isEmpty())
 		{
-			// Walking onto the Feel tile doesn't move it: from the next tile another may score a little better
-			this.plan = this.step;
+			// The tile stays while the player goes to it: from each tile on the way another would score a little better
 			return;
 		}
-		List<HotColdPlanner.Reading> readingsNow = List.copyOf(this.readings);
-		Set<HotColdTemperature> temperatures = temperatures(hotCold);
-		double minCleared = config.feelMinCleared() / 100.0;
-		// The teleport doesn't depend on where the player stands: worked out again only when the readings, the landings
-		// or the setting change
-		List<Object> key = Arrays.asList(remaining.size(), last, List.copyOf(this.landings.values()), readingsNow.size(),
-			minCleared);
-		Supplier<HotColdPlanner.Plan> teleport = () ->
-		{
-			if (!key.equals(this.teleportKey))
-			{
-				this.teleportPlan = HotColdPlanner.bestTeleport(remaining,
-					HotColdPlanner.weights(remaining, readingsNow, temperatures), last, this.landings.values(),
-					temperatures, minCleared);
-				this.teleportKey = key;
-			}
-			return this.teleportPlan;
-		};
-		HotColdPlanner.Plan next = HotColdPlanner.plan(remaining, last, player, stepTiles(player),
-			this.landings.values(), temperatures, readingsNow, minCleared, teleport);
-		this.step = next.kind == HotColdPlanner.Kind.STEP ? next : null;
-		this.plan = next;
+
+		Map<WorldPoint, Double> tiles = new HashMap<>(this.places);
+		stepTiles(player).forEach(tile -> tiles.put(tile, tile.equals(player) ? 0.0 : 1.0));
+		this.feelTile = HotColdPlanner.feelAt(remaining, last, tiles, temperatures(hotCold), List.copyOf(this.readings));
+		// With no routes (no answer from Shortest Path), the tiles around the player are looked at again as they move
+		this.chosen = this.feelTile != null || !this.places.isEmpty();
+	}
+
+	/** Whether the routes don't go where the player landed: they start from the wrong place now. */
+	private boolean offRoutes(WorldPoint now)
+	{
+		return !this.places.isEmpty() && onMainMap(now)
+			&& this.places.keySet().stream().noneMatch(tile -> tile.distanceTo2D(now) <= ON_ROUTE_DISTANCE);
 	}
 
 	/** Whether the tile is on the main map, where the hot/cold spots are; not in a cave, a house or an instance. */
@@ -172,25 +157,11 @@ class HotColdHelper
 		return tile.getY() < MAIN_MAP_TOP;
 	}
 
-	/** What to do next, or null when it isn't a hot/cold clue or the device is still to get. */
-	@Nullable
-	HotColdPlanner.Plan plan()
-	{
-		return this.plan;
-	}
-
-	/** Where to feel the device, for the overlay; null when nowhere. */
+	/** Where to feel the device next, for the path and the overlay; null when nowhere. */
 	@Nullable
 	WorldPoint feelTile()
 	{
-		HotColdPlanner.Plan current = this.plan;
-		return current == null ? null : current.feelAt;
-	}
-
-	/** Whether the path is going to a place to feel the device (no spade needed yet). */
-	boolean feeling()
-	{
-		return feelTile() != null;
+		return this.feelTile;
 	}
 
 	/** Whether Shortest Path's answers are awaited: a new path now would cancel them. */
@@ -222,112 +193,111 @@ class HotColdHelper
 		}
 	}
 
-	/**
-	 * Shortest Path's answer to one of the landing queries; false when the answer isn't for one of them.
-	 */
-	boolean onResult(Map<String, Object> data)
+	/** Shortest Path's answer to one of the route queries. */
+	@Subscribe
+	public void onPluginMessage(PluginMessage event)
 	{
-		Object id = data.get("id");
-		if (!(id instanceof String) || !((String) id).startsWith(QUERY_PREFIX))
-		{
-			return false;
-		}
-		Set<WorldPoint> targets = this.pending.remove(id);
+		Map<String, Object> data = event.getData();
+		Set<WorldPoint> targets = ShortestPathClient.isQueryResult(event) ? this.pending.remove(data.get("id")) : null;
 		if (targets == null)
 		{
-			// An answer for spots since narrowed down
-			return true;
+			// Not ours, or for spots since narrowed down
+			return;
 		}
-		int tried = this.tries.getOrDefault(id, 1);
-		if ("CANCELLED".equals(data.get("reason")) && tried <= QUERY_RETRIES)
+		if ("CANCELLED".equals(data.get("reason")))
 		{
-			ask(targets, tried + 1);
-			return true;
+			// By a new path; QUERY_TICKS ends the asking
+			ask(targets);
+			return;
 		}
-		addLandings(data.get("path"), data.get("transports"), data.get("cost"));
-		return true;
+		addRoute(data.get("path"), data.get("transports"), data.get("cost"));
 	}
 
 	/**
-	 * The landing tiles of the teleports on this route, with the ticks to get there: every transport on it that moves
-	 * the player far and lands on the main map. The ticks come from the route's cost, which counts each teleport's
-	 * time (a minigame teleport's 24 ticks, say), less one tick per step after the landing.
+	 * The tiles along this route on the main map, with the ticks to run to each. The route's cost counts a tick per tile
+	 * and each teleport's time (a minigame teleport's 24 ticks, say) but not which teleport took how long, so all that
+	 * time is counted from the first one on.
 	 */
-	void addLandings(Object path, Object transports, Object cost)
+	void addRoute(Object path, Object transports, Object cost)
 	{
-		if (!(transports instanceof Collection))
+		if (!(path instanceof List))
 		{
 			return;
 		}
-		List<?> points = path instanceof List ? (List<?>) path : List.of();
-		for (Object transport : (Collection<?>) transports)
+		List<?> points = (List<?>) path;
+		int firstLanding = firstLanding(points, transports);
+		int teleportTicks = cost instanceof Number ? Math.max(0, ((Number) cost).intValue() - (points.size() - 1)) : 0;
+		for (int i = 0; i < points.size(); i++)
 		{
-			if (!(transport instanceof Map))
+			if (points.get(i) instanceof WorldPoint && onMainMap((WorldPoint) points.get(i)))
 			{
-				continue;
-			}
-			Map<?, ?> edge = (Map<?, ?>) transport;
-			Object origin = edge.get("origin");
-			Object destination = edge.get("destination");
-			if (!(origin instanceof WorldPoint) || !(destination instanceof WorldPoint)
-				|| ((WorldPoint) origin).distanceTo2D((WorldPoint) destination) < TELEPORT_DISTANCE)
-			{
-				continue;
-			}
-			WorldPoint landing = (WorldPoint) destination;
-			if (!onMainMap(landing))
-			{
-				continue;
-			}
-			int index = points.indexOf(landing);
-			int ticks = index < 0 ? points.size() : index;
-			if (index >= 0 && cost instanceof Number && ((Number) cost).intValue() >= 0)
-			{
-				ticks = Math.max(ticks, ((Number) cost).intValue() - (points.size() - 1 - index));
-			}
-			Object how = edge.get("displayInfo");
-			HotColdPlanner.Place known = this.landings.get(landing);
-			if (known == null || ticks < known.ticks)
-			{
-				this.landings.put(landing, new HotColdPlanner.Place(landing, ticks, how == null ? "teleport" : how.toString()));
+				double ticks = i * TICKS_PER_TILE + (i >= firstLanding ? teleportTicks : 0);
+				this.places.merge((WorldPoint) points.get(i), ticks, Math::min);
 			}
 		}
 	}
 
-	/** One query per area of the remaining spots: the route to the nearest of them. */
-	private void askForLandings(Collection<HotColdLocation> remaining)
+	/** The index on the route of the first tile landed on after a transport moving the player far, or past its end. */
+	private static int firstLanding(List<?> points, Object transports)
 	{
-		this.landings.clear();
+		int first = points.size();
+		if (transports instanceof Collection)
+		{
+			for (Object transport : (Collection<?>) transports)
+			{
+				Object origin = transport instanceof Map ? ((Map<?, ?>) transport).get("origin") : null;
+				Object destination = transport instanceof Map ? ((Map<?, ?>) transport).get("destination") : null;
+				if (origin instanceof WorldPoint && destination instanceof WorldPoint
+					&& ((WorldPoint) origin).distanceTo2D((WorldPoint) destination) >= TELEPORT_DISTANCE)
+				{
+					int landing = points.indexOf(destination);
+					first = landing < 0 ? first : Math.min(first, landing);
+				}
+			}
+		}
+		return first;
+	}
+
+	private void askForRoutes(Collection<HotColdLocation> remaining)
+	{
+		this.places.clear();
 		this.pending.clear();
-		this.tries.clear();
-		if (remaining.size() <= 1 || this.postQuery == null)
+		if (remaining.size() <= 1)
 		{
 			return;
-		}
-		Map<HotColdArea, Set<WorldPoint>> byArea = new EnumMap<>(HotColdArea.class);
-		boolean wildernessOk = HotColdPlanner.allInWilderness(remaining);
-		for (HotColdLocation spot : remaining)
-		{
-			if (!wildernessOk && HotColdPlanner.inWilderness(spot.getWorldPoint()))
-			{
-				// Not worth a route into the Wilderness while spots elsewhere are left
-				continue;
-			}
-			byArea.computeIfAbsent(spot.getHotColdArea(), area -> new java.util.HashSet<>()).add(spot.getWorldPoint());
 		}
 		this.askedTick = client.getTickCount();
-		byArea.values().forEach(targets -> ask(targets, 1));
+		routeTargets(remaining).forEach(this::ask);
 	}
 
-	private void ask(Set<WorldPoint> targets, int tried)
+	/**
+	 * The targets of each route to ask for: a single spot when few are left, else an area's spots, for the route to the
+	 * nearest of them.
+	 */
+	static Collection<Set<WorldPoint>> routeTargets(Collection<HotColdLocation> remaining)
+	{
+		// Not worth a route into the Wilderness while spots elsewhere are left
+		Collection<HotColdLocation> spots = HotColdPlanner.outsideWildernessFirst(remaining);
+		if (spots.size() <= ROUTE_PER_SPOT)
+		{
+			return spots.stream().map(spot -> Set.of(spot.getWorldPoint())).collect(Collectors.toList());
+		}
+		Map<HotColdArea, Set<WorldPoint>> byArea = new EnumMap<>(HotColdArea.class);
+		for (HotColdLocation spot : spots)
+		{
+			byArea.computeIfAbsent(spot.getHotColdArea(), area -> new HashSet<>()).add(spot.getWorldPoint());
+		}
+		return byArea.values();
+	}
+
+	private void ask(Set<WorldPoint> targets)
 	{
 		String id = QUERY_PREFIX + (++this.queryCount);
 		this.pending.put(id, targets);
-		this.tries.put(id, tried);
-		this.postQuery.accept(id, targets);
+		shortestPath.query(id, client.getLocalPlayer().getWorldLocation(), targets, List.of());
 	}
 
-	/** The player's tile and the walkable tiles around it. */
+	/** The player's tile and the tiles around it that are one step away, with no wall or fence between. */
 	private List<WorldPoint> stepTiles(WorldPoint player)
 	{
 		List<WorldPoint> tiles = new ArrayList<>();
@@ -338,25 +308,18 @@ class HotColdHelper
 			return tiles;
 		}
 		tiles.add(player);
-		CollisionData[] maps = view == null ? null : view.getCollisionMaps();
+		if (LocalPoint.fromWorld(view, player) == null)
+		{
+			return tiles;
+		}
+		WorldArea area = player.toWorldArea();
 		for (int dx = -1; dx <= 1; dx++)
 		{
 			for (int dy = -1; dy <= 1; dy++)
 			{
-				if (dx == 0 && dy == 0)
+				if ((dx != 0 || dy != 0) && area.canTravelInDirection(view, dx, dy))
 				{
-					continue;
-				}
-				WorldPoint tile = player.dx(dx).dy(dy);
-				LocalPoint local = view == null ? null : LocalPoint.fromWorld(view, tile);
-				if (maps == null || local == null)
-				{
-					continue;
-				}
-				int flags = maps[view.getPlane()].getFlags()[local.getSceneX()][local.getSceneY()];
-				if ((flags & CollisionDataFlag.BLOCK_MOVEMENT_FULL) == 0)
-				{
-					tiles.add(tile);
+					tiles.add(player.dx(dx).dy(dy));
 				}
 			}
 		}
@@ -373,16 +336,13 @@ class HotColdHelper
 	{
 		this.solver = null;
 		this.clue = null;
-		this.plan = null;
+		this.feelTile = null;
 		this.readings.clear();
-		this.landings.clear();
+		this.places.clear();
 		this.pending.clear();
-		this.tries.clear();
 		this.askedCount = -1;
 		this.askedLast = null;
-		this.step = null;
-		this.teleportKey = null;
-		this.teleportPlan = null;
+		this.chosen = false;
+		this.playerBefore = null;
 	}
-
 }

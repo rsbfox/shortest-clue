@@ -5,8 +5,6 @@ import net.runelite.client.config.Alpha;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
-import net.runelite.client.config.Range;
-import net.runelite.client.config.Units;
 
 @ConfigGroup("shortestclue")
 public interface ShortestClueConfig extends Config
@@ -79,9 +77,9 @@ public interface ShortestClueConfig extends Config
 	@ConfigItem(
 		keyName = "hotColdHelp",
 		name = "Hot/cold clue help",
-		description = "On hot/cold clues, marks where to feel the<br>"
-			+ "strange device next. Off: the path goes to<br>"
-			+ "the nearest spot still possible.",
+		description = "On hot/cold clues, marks the tile to feel the<br>"
+			+ "strange device on next and paths to it. Off: the<br>"
+			+ "path goes to the nearest spot still possible.",
 		position = 5
 	)
 	default boolean hotColdHelp()
@@ -99,21 +97,5 @@ public interface ShortestClueConfig extends Config
 	default Color feelTileColor()
 	{
 		return new Color(0, 200, 255);
-	}
-
-	@Range(min = 1, max = 100)
-	@Units(Units.PERCENT)
-	@ConfigItem(
-		keyName = "feelMinCleared",
-		name = "Feel when it clears at least",
-		description = "Suggests a tile or teleport to feel on only if<br>"
-			+ "it should rule out at least this share of the<br>"
-			+ "spots left. Otherwise the path goes to the<br>"
-			+ "nearest spot.",
-		position = 7
-	)
-	default int feelMinCleared()
-	{
-		return 10;
 	}
 }
