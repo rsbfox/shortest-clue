@@ -3,22 +3,13 @@ package com.shortestclue;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
-import java.util.HashMap;
-import java.util.Map;
 import javax.inject.Inject;
-import net.runelite.api.GameState;
+import net.runelite.api.Client;
+import net.runelite.api.GameObject;
 import net.runelite.api.Point;
-import net.runelite.api.TileObject;
-import net.runelite.api.events.DecorativeObjectDespawned;
-import net.runelite.api.events.DecorativeObjectSpawned;
-import net.runelite.api.events.GameObjectDespawned;
-import net.runelite.api.events.GameObjectSpawned;
-import net.runelite.api.events.GameStateChanged;
-import net.runelite.api.events.GroundObjectDespawned;
-import net.runelite.api.events.GroundObjectSpawned;
-import net.runelite.api.events.WallObjectDespawned;
-import net.runelite.api.events.WallObjectSpawned;
-import net.runelite.client.eventbus.Subscribe;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
@@ -38,11 +29,9 @@ class StashOutline extends Overlay
 	static final String PUT_AWAY = "Put away";
 	static final String TAKE_OUT = "Take out";
 
+	private final Client client;
 	private final ModelOutlineRenderer modelOutlineRenderer;
 	private final ShortestClueConfig config;
-
-	/** The STASH units in the scene, by object id. */
-	private final Map<Integer, TileObject> units = new HashMap<>();
 
 	/** The unit to outline, or null. */
 	private STASHUnit unit;
@@ -50,8 +39,9 @@ class StashOutline extends Overlay
 	private String text;
 
 	@Inject
-	StashOutline(ModelOutlineRenderer modelOutlineRenderer, ShortestClueConfig config)
+	StashOutline(Client client, ModelOutlineRenderer modelOutlineRenderer, ShortestClueConfig config)
 	{
+		this.client = client;
 		this.modelOutlineRenderer = modelOutlineRenderer;
 		this.config = config;
 		setPosition(OverlayPosition.DYNAMIC);
@@ -65,21 +55,15 @@ class StashOutline extends Overlay
 		this.text = text;
 	}
 
-	void clear()
-	{
-		unit = null;
-		units.clear();
-	}
-
 	@Override
 	public Dimension render(Graphics2D graphics)
 	{
-		TileObject object = unit == null ? null : units.get(unit.getObjectId());
+		GameObject object = unit == null ? null : objectOf(unit);
 		if (object != null)
 		{
 			Color color = config.highlightColor();
 			modelOutlineRenderer.drawOutline(object, OUTLINE_WIDTH, color, 0);
-			Point textPoint = text == null ? null : object.getCanvasTextLocation(graphics, text, TEXT_HEIGHT);
+			Point textPoint = object.getCanvasTextLocation(graphics, text, TEXT_HEIGHT);
 			if (textPoint != null)
 			{
 				OverlayUtil.renderTextLocation(graphics, textPoint, text, color);
@@ -88,73 +72,25 @@ class StashOutline extends Overlay
 		return null;
 	}
 
-	@Subscribe
-	public void onGameStateChanged(final GameStateChanged event)
+	/** The unit in the scene, or null when it's out of sight. */
+	private GameObject objectOf(STASHUnit unit)
 	{
-		if (event.getGameState() == GameState.LOADING)
+		WorldView view = client.getTopLevelWorldView();
+		for (WorldPoint tile : StashUnits.tiles(unit))
 		{
-			units.clear();
+			LocalPoint local = LocalPoint.fromWorld(view, tile);
+			if (local == null || tile.getPlane() != view.getPlane())
+			{
+				continue;
+			}
+			for (GameObject object : view.getScene().getTiles()[tile.getPlane()][local.getSceneX()][local.getSceneY()].getGameObjects())
+			{
+				if (object != null && object.getId() == unit.getObjectId())
+				{
+					return object;
+				}
+			}
 		}
-	}
-
-	@Subscribe
-	public void onGameObjectSpawned(final GameObjectSpawned event)
-	{
-		spawned(event.getGameObject());
-	}
-
-	@Subscribe
-	public void onGameObjectDespawned(final GameObjectDespawned event)
-	{
-		despawned(event.getGameObject());
-	}
-
-	@Subscribe
-	public void onWallObjectSpawned(final WallObjectSpawned event)
-	{
-		spawned(event.getWallObject());
-	}
-
-	@Subscribe
-	public void onWallObjectDespawned(final WallObjectDespawned event)
-	{
-		despawned(event.getWallObject());
-	}
-
-	@Subscribe
-	public void onDecorativeObjectSpawned(final DecorativeObjectSpawned event)
-	{
-		spawned(event.getDecorativeObject());
-	}
-
-	@Subscribe
-	public void onDecorativeObjectDespawned(final DecorativeObjectDespawned event)
-	{
-		despawned(event.getDecorativeObject());
-	}
-
-	@Subscribe
-	public void onGroundObjectSpawned(final GroundObjectSpawned event)
-	{
-		spawned(event.getGroundObject());
-	}
-
-	@Subscribe
-	public void onGroundObjectDespawned(final GroundObjectDespawned event)
-	{
-		despawned(event.getGroundObject());
-	}
-
-	private void spawned(TileObject object)
-	{
-		if (StashUnits.unit(object.getId()) != null)
-		{
-			units.put(object.getId(), object);
-		}
-	}
-
-	private void despawned(TileObject object)
-	{
-		units.remove(object.getId(), object);
+		return null;
 	}
 }

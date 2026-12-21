@@ -36,7 +36,6 @@ import net.runelite.client.plugins.cluescrolls.ClueScrollPlugin;
 import net.runelite.client.plugins.cluescrolls.ClueScrollService;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.EmoteClue;
-import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 
@@ -163,7 +162,6 @@ public class ShortestCluePlugin extends Plugin
 	{
 		eventBus.register(stashUnits);
 		eventBus.register(stashReturn);
-		eventBus.register(stashOutline);
 		overlayManager.add(stashOverlay);
 		overlayManager.add(stashOutline);
 		killOutlines.startUp();
@@ -196,10 +194,9 @@ public class ShortestCluePlugin extends Plugin
 		showKeyOnMap(null);
 		eventBus.unregister(stashUnits);
 		eventBus.unregister(stashReturn);
-		eventBus.unregister(stashOutline);
 		overlayManager.remove(stashOverlay);
 		overlayManager.remove(stashOutline);
-		stashOutline.clear();
+		stashOutline.show(null, null);
 		stashUnknown = false;
 	}
 
@@ -238,13 +235,13 @@ public class ShortestCluePlugin extends Plugin
 			clearPathIfOurs();
 		}
 		this.puttingBack = putBack != null;
-		STASHUnit visit = stashToOutline(clue, putBack);
-		stashOutline.show(visit, visit == null ? null : putBack != null ? StashOutline.PUT_AWAY : StashOutline.TAKE_OUT);
 		// Else an emote clue's items waiting in its STASH unit: the path goes there first, then to the emote spot
-		STASHUnit unitFirst = putBack != null ? putBack.getStashUnit() : stashToTakeOutOf(clue, carried);
-		if (unitFirst != null)
+		EmoteClue unitClue = putBack != null ? putBack : waitsInStash(clue, carried) ? (EmoteClue) clue : null;
+		stashOutline.show(unitClue == null ? null : unitClue.getStashUnit(),
+			putBack != null ? StashOutline.PUT_AWAY : StashOutline.TAKE_OUT);
+		if (unitClue != null)
 		{
-			pathTo(Set.of(unitFirst.getWorldPoints()), List.of(), false);
+			pathTo(StashUnits.tiles(unitClue.getStashUnit()), List.of(), false);
 			return;
 		}
 
@@ -293,45 +290,11 @@ public class ShortestCluePlugin extends Plugin
 		askAbout(itemSets, carried);
 	}
 
-	/**
-	 * The STASH unit that needs a visit: the one to put the last clue's items back in, else the emote clue's unit
-	 * while it holds the items; else null.
-	 */
-	private STASHUnit stashToOutline(ClueScroll clue, EmoteClue putBack)
+	/** Whether the emote clue's items are in its STASH unit, and the player doesn't carry others that will do. */
+	private boolean waitsInStash(ClueScroll clue, Set<Integer> carried)
 	{
-		if (putBack != null)
-		{
-			return putBack.getStashUnit();
-		}
-		if (clue instanceof EmoteClue && stashUnits.isFilled(((EmoteClue) clue).getStashUnit()))
-		{
-			return ((EmoteClue) clue).getStashUnit();
-		}
-		return null;
-	}
-
-	/**
-	 * The emote clue's STASH unit to take the items out of before going to the emote spot, or null: see
-	 * {@link #takeOutFirst}.
-	 */
-	private STASHUnit stashToTakeOutOf(ClueScroll clue, Set<Integer> carried)
-	{
-		if (!config.requireItems() || !(clue instanceof EmoteClue))
-		{
-			return null;
-		}
-		EmoteClue emote = (EmoteClue) clue;
-		boolean filled = stashUnits.isFilled(emote.getStashUnit());
-		return takeOutFirst(filled, ClueItems.missing(ClueItems.sets(clue), carried, Set.of())) ? emote.getStashUnit() : null;
-	}
-
-	/**
-	 * Whether the path goes to the emote clue's STASH unit before the emote spot: the unit holds the items and the
-	 * player doesn't already wear and carry all of them (e.g. a second set, or a search that wasn't noticed).
-	 */
-	static boolean takeOutFirst(boolean filled, List<Set<Integer>> missing)
-	{
-		return filled && !missing.isEmpty();
+		return config.requireItems() && clue instanceof EmoteClue && stashUnits.isFilled(((EmoteClue) clue).getStashUnit())
+			&& !ClueItems.missing(ClueItems.sets(clue), carried, Set.of()).isEmpty();
 	}
 
 	/** Where the clue step goes now. */
@@ -347,16 +310,11 @@ public class ShortestCluePlugin extends Plugin
 	}
 
 	/** The sets of items that will do for the clue step, as groups: a set needs any one item of each of its groups. */
-	private List<List<Set<Integer>>> itemSets(ClueScroll clue, KillSteps.KillStep killStep)
+	private static List<List<Set<Integer>>> itemSets(ClueScroll clue, KillSteps.KillStep killStep)
 	{
 		if (killStep != null)
 		{
 			return List.of(killStep.items);
-		}
-		if (clue instanceof EmoteClue && stashUnits.isFilled(((EmoteClue) clue).getStashUnit()))
-		{
-			// They wait in its unit
-			return List.of();
 		}
 		return ClueItems.sets(clue);
 	}

@@ -2,10 +2,9 @@ package com.shortestclue;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Set;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
@@ -53,8 +52,7 @@ public class StashUnits
 	/** The unit a message is about is this near the player; no two units are within 5 tiles of each other. */
 	private static final int UNIT_DISTANCE = 2;
 
-	private static final Map<Integer, STASHUnit> UNITS = Arrays.stream(STASHUnit.values())
-		.collect(Collectors.toMap(STASHUnit::getObjectId, unit -> unit));
+	static final WorldPoint SWAMP_CAVES_UNIT = new WorldPoint(3167, 9570, 0);
 
 	private final Client client;
 	private final ClientThread clientThread;
@@ -78,11 +76,11 @@ public class StashUnits
 	}
 
 	/**
-	 * The unit with this object id, or null.
+	 * Where the unit is. Of the two in the Lumbridge Swamp Caves, only the one by the clue's emote spot counts.
 	 */
-	static STASHUnit unit(int objectId)
+	static Set<WorldPoint> tiles(STASHUnit unit)
 	{
-		return UNITS.get(objectId);
+		return unit == STASHUnit.LUMBRIDGE_SWAMP_CAVES ? Set.of(SWAMP_CAVES_UNIT) : Set.of(unit.getWorldPoints());
 	}
 
 	/**

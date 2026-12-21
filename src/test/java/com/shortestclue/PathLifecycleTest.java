@@ -53,7 +53,6 @@ import net.runelite.client.plugins.cluescrolls.clues.FaloTheBardClue;
 import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
 import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
 import net.runelite.client.ui.overlay.OverlayManager;
-import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
 import org.junit.Before;
@@ -78,6 +77,7 @@ public class PathLifecycleTest
 	private final ShortestClueConfig config = mock(ShortestClueConfig.class);
 	private final ShortestPathClient shortestPath = mock(ShortestPathClient.class);
 	private final KillOutlines killOutlines = mock(KillOutlines.class);
+	private final StashOutline stashOutline = mock(StashOutline.class);
 	private final StashReturn stashReturn = mock(StashReturn.class);
 	private final StashUnits stashUnits = mock(StashUnits.class);
 	private final WorldMapPointManager worldMap = mock(WorldMapPointManager.class);
@@ -105,8 +105,8 @@ public class PathLifecycleTest
 			binder.bind(ClientThread.class).toInstance(mock(ClientThread.class));
 			binder.bind(ConfigManager.class).toInstance(mock(ConfigManager.class));
 			binder.bind(EventBus.class).toInstance(mock(EventBus.class));
-			binder.bind(ModelOutlineRenderer.class).toInstance(mock(ModelOutlineRenderer.class));
 			binder.bind(OverlayManager.class).toInstance(mock(OverlayManager.class));
+			binder.bind(StashOutline.class).toInstance(stashOutline);
 			binder.bind(StashOverlay.class).toInstance(mock(StashOverlay.class));
 			binder.bind(StashReturn.class).toInstance(stashReturn);
 			binder.bind(StashUnits.class).toInstance(stashUnits);
@@ -394,19 +394,42 @@ public class PathLifecycleTest
 	}
 
 	@Test
-	public void anEmoteCluesItemsAreBroughtUnlessTheyWaitInItsUnit()
+	public void aFilledUnitIsVisitedFirstUnlessTheItemsAreCarried()
 	{
 		EmoteClue iffie = EmoteClue.forText("Cheer at Iffie Nitter. Equip a chef hat and a red cape.");
+		Set<WorldPoint> unit = Set.of(iffie.getStashUnit().getWorldPoints());
 		Set<WorldPoint> spot = ClueDestinations.forClue(iffie, null);
 		when(config.requireItems()).thenReturn(true);
+		when(stashUnits.isFilled(iffie.getStashUnit())).thenReturn(true);
+		carry(ItemID.CHEFS_HAT);
+		tickWith(iffie);
+		verify(shortestPath).requestPath(PLAYER, unit, List.of(), false, false);
+
+		carry(ItemID.CHEFS_HAT, ItemID.RED_CAPE);
+		tickWith(iffie);
+		verify(shortestPath).requestPath(PLAYER, spot, List.of(), false, false);
+
+		// Not known to be filled: the items come from the bank
+		when(stashUnits.isFilled(iffie.getStashUnit())).thenReturn(false);
 		carry(ItemID.CHEFS_HAT);
 		tickWith(iffie);
 		verify(shortestPath).requestPath(PLAYER, spot,
 			ClueItems.missing(ClueItems.sets(iffie), Set.of(ItemID.CHEFS_HAT), Set.of()), false, true);
+	}
 
+	@Test
+	public void aFilledUnitIsOutlinedWhenThePathGoesThere()
+	{
+		EmoteClue iffie = emoteClue(STASHUnit.FINE_CLOTHES_ENTRANCE);
 		when(stashUnits.isFilled(iffie.getStashUnit())).thenReturn(true);
 		tickWith(iffie);
-		verify(shortestPath).requestPath(PLAYER, Set.of(iffie.getStashUnit().getWorldPoints()), List.of(), false, false);
+		verify(shortestPath).requestPath(PLAYER, ClueDestinations.forClue(iffie, null), List.of(), false, false);
+		verify(stashOutline, never()).show(eq(iffie.getStashUnit()), any());
+
+		when(config.requireItems()).thenReturn(true);
+		tickWith(iffie);
+		verify(shortestPath).requestPath(PLAYER, StashUnits.tiles(iffie.getStashUnit()), List.of(), false, false);
+		verify(stashOutline).show(iffie.getStashUnit(), "Take out");
 	}
 
 	@Test
