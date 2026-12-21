@@ -78,6 +78,7 @@ public class PathLifecycleTest
 	private final ShortestClueConfig config = mock(ShortestClueConfig.class);
 	private final ShortestPathClient shortestPath = mock(ShortestPathClient.class);
 	private final KillOutlines killOutlines = mock(KillOutlines.class);
+	private final StashReturn stashReturn = mock(StashReturn.class);
 	private final StashUnits stashUnits = mock(StashUnits.class);
 	private final WorldMapPointManager worldMap = mock(WorldMapPointManager.class);
 	private ShortestCluePlugin plugin;
@@ -107,6 +108,7 @@ public class PathLifecycleTest
 			binder.bind(ModelOutlineRenderer.class).toInstance(mock(ModelOutlineRenderer.class));
 			binder.bind(OverlayManager.class).toInstance(mock(OverlayManager.class));
 			binder.bind(StashOverlay.class).toInstance(mock(StashOverlay.class));
+			binder.bind(StashReturn.class).toInstance(stashReturn);
 			binder.bind(StashUnits.class).toInstance(stashUnits);
 		}).getInstance(ShortestCluePlugin.class);
 	}
@@ -374,6 +376,21 @@ public class PathLifecycleTest
 		// The game strikes the challenge through once it's completed
 		tickWith(SkillChallengeClue.forText("", "<str>" + text + "</str>"));
 		verify(shortestPath).requestPath(PLAYER, Set.of(ClueDestinations.SHERLOCK_LOCATION), List.of(), false, false);
+	}
+
+	@Test
+	public void thePathBackToAStashUnitGoesWhenTheTripIsOver()
+	{
+		when(config.clearPathOnClueLost()).thenReturn(false);
+		STASHUnit unit = STASHUnit.FINE_CLOTHES_ENTRANCE;
+		EmoteClue putBack = emoteClue(unit);
+		when(stashReturn.update(any(), any())).thenReturn(putBack);
+		tickWith(null);
+		verify(shortestPath).requestPath(PLAYER, Set.of(unit.getWorldPoints()), List.of(), false, false);
+
+		when(stashReturn.update(any(), any())).thenReturn(null);
+		tickWith(null);
+		verify(shortestPath).clearPath();
 	}
 
 	@Test

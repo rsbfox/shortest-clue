@@ -21,14 +21,12 @@ import java.util.Map;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.EnumComposition;
-import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.Player;
 import net.runelite.api.ScriptEvent;
 import net.runelite.api.ScriptID;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ChatMessage;
-import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.callback.ClientThread;
@@ -168,47 +166,13 @@ public class StashUnitsTest
 		message(ChatMessageType.SPAM, StashUnits.DEPOSITED);
 		assertTrue(units.isFilled(UNIT));
 
-		// Dropping, eating or picking something up next to the unit tells nothing
-		carry(new Item(1, 1));
-		units.onGameTick(new GameTick());
-		carry();
-		units.onGameTick(new GameTick());
-		assertTrue(units.isFilled(UNIT));
 		message(ChatMessageType.PUBLICCHAT, StashUnits.WITHDREW);
 		assertTrue("someone saying it", units.isFilled(UNIT));
 
 		message(ChatMessageType.GAMEMESSAGE, StashUnits.WITHDREW);
 		assertFalse(units.isFilled(UNIT));
-	}
-
-	@Test
-	public void itemsTakenOutAreToBePutBack()
-	{
-		standAt(UNIT.getWorldPoints()[0]);
-		carry(new Item(995, 5));
-		units.onGameTick(new GameTick());
-		message(ChatMessageType.GAMEMESSAGE, StashUnits.WITHDREW);
-		carry(new Item(995, 5), new Item(1949, 1));
-		units.onGameTick(new GameTick());
-		verify(stashReturn).tookOut(UNIT, Map.of(1949, 1));
-
-		// Only those: a later pickup isn't the unit's
-		carry(new Item(995, 5), new Item(1949, 1), new Item(526, 1));
-		units.onGameTick(new GameTick());
-		verify(stashReturn, times(1)).tookOut(any(), any());
-	}
-
-	@Test
-	public void itemsTakenOutMayComeATickAfterTheMessage()
-	{
-		standAt(UNIT.getWorldPoints()[0]);
-		carry();
-		message(ChatMessageType.GAMEMESSAGE, StashUnits.WITHDREW);
-		units.onGameTick(new GameTick());
-		when(client.getTickCount()).thenReturn(1);
-		carry(new Item(1949, 1));
-		units.onGameTick(new GameTick());
-		verify(stashReturn).tookOut(UNIT, Map.of(1949, 1));
+		verify(stashReturn, times(1)).filled(UNIT);
+		verify(stashReturn, times(1)).tookOut(UNIT);
 	}
 
 	@Test
@@ -222,6 +186,7 @@ public class StashUnitsTest
 			+ "eye out for messages you may receive around the world, they may indicate what you need.");
 		assertFalse(units.isUnknown(UNIT));
 		assertFalse(units.isFilled(UNIT));
+		verify(stashReturn, never()).tookOut(any());
 	}
 
 	private void standAt(WorldPoint point)
@@ -229,13 +194,6 @@ public class StashUnitsTest
 		Player player = mock(Player.class);
 		when(player.getWorldLocation()).thenReturn(point);
 		when(client.getLocalPlayer()).thenReturn(player);
-	}
-
-	private void carry(Item... items)
-	{
-		ItemContainer inventory = mock(ItemContainer.class);
-		when(inventory.getItems()).thenReturn(items);
-		when(client.getItemContainer(InventoryID.INV)).thenReturn(inventory);
 	}
 
 	private void message(ChatMessageType type, String text)

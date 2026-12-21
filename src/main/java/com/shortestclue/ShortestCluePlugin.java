@@ -117,6 +117,9 @@ public class ShortestCluePlugin extends Plugin
 	/** Those it found neither carried nor in the bank. */
 	private Set<Set<Integer>> notFound = Set.of();
 
+	/** Whether the path shown is the trip back to a STASH unit. */
+	private boolean puttingBack;
+
 	/**
 	 * The key step whose key is on the world map, or null.
 	 */
@@ -228,18 +231,20 @@ public class ShortestCluePlugin extends Plugin
 			&& stashUnits.isUnknown(((EmoteClue) clue).getStashUnit());
 
 		// The items taken out of a STASH unit for the last step go back in first
-		STASHUnit putBack = stashReturn.update(clue);
+		EmoteClue putBack = stashReturn.update(clue, carried);
+		if (this.puttingBack && putBack == null)
+		{
+			// It isn't the lost clue's path, so that setting doesn't keep it
+			clearPathIfOurs();
+		}
+		this.puttingBack = putBack != null;
 		STASHUnit visit = stashToOutline(clue, putBack);
-		stashOutline.show(visit, visit == null ? null : visit == putBack ? StashOutline.PUT_AWAY : StashOutline.TAKE_OUT);
+		stashOutline.show(visit, visit == null ? null : putBack != null ? StashOutline.PUT_AWAY : StashOutline.TAKE_OUT);
 		// Else an emote clue's items waiting in its STASH unit: the path goes there first, then to the emote spot
-		STASHUnit unitFirst = putBack != null ? putBack : stashToTakeOutOf(clue, carried);
+		STASHUnit unitFirst = putBack != null ? putBack.getStashUnit() : stashToTakeOutOf(clue, carried);
 		if (unitFirst != null)
 		{
-			Set<WorldPoint> unitTiles = new HashSet<>(Arrays.asList(unitFirst.getWorldPoints()));
-			if (!unitTiles.equals(this.currentDests) || !List.of().equals(this.currentRequiredItems))
-			{
-				pathTo(unitTiles, List.of(), false);
-			}
+			pathTo(Set.of(unitFirst.getWorldPoints()), List.of(), false);
 			return;
 		}
 
@@ -284,11 +289,7 @@ public class ShortestCluePlugin extends Plugin
 		List<Set<Integer>> requiredItems = requiredItems(clue, ClueItems.missing(itemSets, carried, notFound));
 		// The way to the bank for an item can start at or pass the clue's place. Else near is enough, as places aren't exact
 		boolean stayUp = requiredItems.stream().anyMatch(group -> Collections.disjoint(group, carried));
-		if (!newDests.equals(this.currentDests) || !requiredItems.equals(this.currentRequiredItems)
-			|| stayUp != this.currentStayUp)
-		{
-			pathTo(newDests, requiredItems, stayUp);
-		}
+		pathTo(newDests, requiredItems, stayUp);
 		askAbout(itemSets, carried);
 	}
 
@@ -296,11 +297,11 @@ public class ShortestCluePlugin extends Plugin
 	 * The STASH unit that needs a visit: the one to put the last clue's items back in, else the emote clue's unit
 	 * while it holds the items; else null.
 	 */
-	private STASHUnit stashToOutline(ClueScroll clue, STASHUnit putBack)
+	private STASHUnit stashToOutline(ClueScroll clue, EmoteClue putBack)
 	{
 		if (putBack != null)
 		{
-			return putBack;
+			return putBack.getStashUnit();
 		}
 		if (clue instanceof EmoteClue && stashUnits.isFilled(((EmoteClue) clue).getStashUnit()))
 		{
@@ -400,7 +401,7 @@ public class ShortestCluePlugin extends Plugin
 
 	private void pathTo(Set<WorldPoint> targets, List<Set<Integer>> requiredItems, boolean stayUp)
 	{
-		if (client.getLocalPlayer() == null || targets == null || targets.isEmpty())
+		if (targets.equals(this.currentDests) && requiredItems.equals(this.currentRequiredItems) && stayUp == this.currentStayUp)
 		{
 			return;
 		}

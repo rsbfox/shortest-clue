@@ -35,9 +35,9 @@ public interface ShortestClueConfig extends Config
 	@ConfigItem(
 		keyName = "remindStashPutBack",
 		name = "Remind to put STASH items back",
-		description = "After you take an emote clue's items out of its<br>"
-			+ "STASH unit, paths back to put them away.<br>"
-			+ "Teleporting, going far or a new clue skips it.",
+		description = "After an emote step with items from its STASH<br>"
+			+ "unit, paths back to put them away, wherever<br>"
+			+ "you are. Reading a new clue skips it.",
 		position = 2
 	)
 	default boolean remindStashPutBack()

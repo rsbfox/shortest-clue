@@ -5,18 +5,14 @@ import com.google.gson.reflect.TypeToken;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.EnumComposition;
-import net.runelite.api.Item;
-import net.runelite.api.ItemContainer;
 import net.runelite.api.ScriptID;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ChatMessage;
-import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.callback.ClientThread;
@@ -56,8 +52,6 @@ public class StashUnits
 	static final String EMPTY = "You need all of the required items in order to store them here.";
 	/** The unit a message is about is this near the player; no two units are within 5 tiles of each other. */
 	private static final int UNIT_DISTANCE = 2;
-	/** Items taken out show up in the inventory within this many ticks of the message. */
-	private static final int ITEMS_TICKS = 2;
 
 	private static final Map<Integer, STASHUnit> UNITS = Arrays.stream(STASHUnit.values())
 		.collect(Collectors.toMap(STASHUnit::getObjectId, unit -> unit));
@@ -72,13 +66,6 @@ public class StashUnits
 	 * Unit -> filled (true) or empty (false); units not in it aren't known. By object id, as RuneLite's names change.
 	 */
 	private Map<Integer, Boolean> filled = new HashMap<>();
-
-	/** What the player carried and wore on the last tick. */
-	private Map<Integer, Integer> carried = Map.of();
-	/** The unit whose items were taken out and are awaited, or null; since when; and what the player had before. */
-	private STASHUnit takenOutOf;
-	private int takenOutTick;
-	private Map<Integer, Integer> carriedBefore;
 
 	@Inject
 	StashUnits(Client client, ClientThread clientThread, ConfigManager configManager, Gson gson, StashReturn stashReturn)
@@ -122,32 +109,12 @@ public class StashUnits
 	{
 		String saved = configManager.getRSProfileConfiguration(CONFIG_GROUP, CONFIG_KEY);
 		filled = saved == null ? new HashMap<>() : gson.fromJson(saved, new TypeToken<HashMap<Integer, Boolean>>() {}.getType());
-		takenOutOf = null;
 	}
 
 	@Subscribe
 	public void onRuneScapeProfileChanged(final RuneScapeProfileChanged event)
 	{
 		load();
-	}
-
-	@Subscribe
-	public void onGameTick(final GameTick event)
-	{
-		carried = carried(client);
-		if (takenOutOf == null)
-		{
-			return;
-		}
-		Map<Integer, Integer> items = added(carriedBefore, carried);
-		if (!items.isEmpty())
-		{
-			stashReturn.tookOut(takenOutOf, items);
-		}
-		if (!items.isEmpty() || client.getTickCount() - takenOutTick >= ITEMS_TICKS)
-		{
-			takenOutOf = null;
-		}
 	}
 
 	/**
@@ -161,17 +128,19 @@ public class StashUnits
 			return;
 		}
 		boolean deposited = DEPOSITED.equals(event.getMessage());
-		if (!deposited && !WITHDREW.equals(event.getMessage()) && !event.getMessage().startsWith(EMPTY))
+		boolean withdrew = WITHDREW.equals(event.getMessage());
+		if (!deposited && !withdrew && !event.getMessage().startsWith(EMPTY))
 		{
 			return;
 		}
 		STASHUnit unit = unitAt(client.getLocalPlayer().getWorldLocation());
 		if (unit != null)
 		{
-			takenOutOf = WITHDREW.equals(event.getMessage()) ? unit : null;
-			takenOutTick = client.getTickCount();
-			carriedBefore = carried;
 			news(unit, deposited);
+			if (withdrew)
+			{
+				stashReturn.tookOut(unit);
+			}
 		}
 	}
 
@@ -242,55 +211,16 @@ public class StashUnits
 		return null;
 	}
 
-	/**
-	 * What the player carries and wears: item id -> count.
-	 */
-	static Map<Integer, Integer> carried(Client client)
-	{
-		Map<Integer, Integer> items = new HashMap<>();
-		for (int id : new int[]{InventoryID.INV, InventoryID.WORN})
-		{
-			ItemContainer container = client.getItemContainer(id);
-			if (container != null)
-			{
-				for (Item item : container.getItems())
-				{
-					if (item.getId() > 0 && item.getQuantity() > 0)
-					{
-						items.merge(item.getId(), item.getQuantity(), Integer::sum);
-					}
-				}
-			}
-		}
-		return items;
-	}
-
 	private void news(STASHUnit unit, boolean isFilled)
 	{
 		if (isFilled)
 		{
-			stashReturn.filled(unit.getObjectId());
+			stashReturn.filled(unit);
 		}
 		if (Boolean.valueOf(isFilled).equals(filled.put(unit.getObjectId(), isFilled)))
 		{
 			return;
 		}
 		configManager.setRSProfileConfiguration(CONFIG_GROUP, CONFIG_KEY, gson.toJson(filled));
-	}
-
-	/**
-	 * The items that came: item id -> how many more.
-	 */
-	static Map<Integer, Integer> added(Map<Integer, Integer> before, Map<Integer, Integer> after)
-	{
-		Map<Integer, Integer> added = new TreeMap<>();
-		after.forEach((id, count) ->
-		{
-			if (count > before.getOrDefault(id, 0))
-			{
-				added.put(id, count - before.getOrDefault(id, 0));
-			}
-		});
-		return added;
 	}
 }

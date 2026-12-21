@@ -1,56 +1,194 @@
 package com.shortestclue;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.util.HashMap;
 import java.util.Map;
-import net.runelite.api.coords.WorldPoint;
+import java.util.Set;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.ItemComposition;
+import net.runelite.api.ParamID;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
+import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
+import net.runelite.client.plugins.cluescrolls.clues.EmoteClue;
 import net.runelite.client.plugins.cluescrolls.clues.emote.STASHUnit;
+import org.junit.Before;
 import org.junit.Test;
 
 public class StashReturnTest
 {
 	private static final STASHUnit UNIT = STASHUnit.FINE_CLOTHES_ENTRANCE;
-	private static final WorldPoint AT_UNIT = UNIT.getWorldPoints()[0];
+	private static final int CLUE_ITEM = 100;
 
-	@Test
-	public void itemsToPutBackAreSavedAsText()
+	private static final EmoteClue STEP = EmoteClue.forText("Cheer at Iffie Nitter. Equip a chef hat and a red cape.");
+	private static final ClueScroll OTHER = CrypticClue.builder().text("test clue").build();
+	private static final Set<Integer> OUTFIT = Set.of(ItemID.CHEFS_HAT, ItemID.RED_CAPE);
+
+	private final Client client = mock(Client.class);
+	private final ConfigManager configManager = mock(ConfigManager.class);
+	private final ShortestClueConfig config = mock(ShortestClueConfig.class);
+	private final StashReturn stashReturn = new StashReturn(client, configManager, config);
+	private Set<Integer> carried = OUTFIT;
+
+	/** On the step, with its items just taken out of the unit. */
+	@Before
+	public void takeOut()
 	{
-		StashReturn.Taken taken = new StashReturn.Taken(UNIT.getObjectId(),
-			"Cheer at Iffie Nitter. Equip a chef hat and a red cape.", Map.of(1949, 1, 1007, 1));
-		String text = taken.encode();
-		assertEquals("unit=" + UNIT.getObjectId() + "\nclue=Cheer at Iffie Nitter. Equip a chef hat and a red cape.\nitems=1007:1,1949:1", text);
-		assertEquals(taken, StashReturn.Taken.decode(text));
-		assertNull(StashReturn.Taken.decode(null));
-		assertNull("no items", StashReturn.Taken.decode("unit=1\nclue=x\nitems="));
-		assertNull("damaged", StashReturn.Taken.decode("unit=x\nclue=x\nitems=1:1"));
+		when(config.remindStashPutBack()).thenReturn(true);
+		ItemComposition clueItem = mock(ItemComposition.class);
+		when(clueItem.getIntValue(ParamID.CLUE_SCROLL)).thenReturn(1);
+		when(client.getItemDefinition(CLUE_ITEM)).thenReturn(clueItem);
+		// The account's saved step, kept as the real settings do
+		Map<String, Object> saved = new HashMap<>();
+		doAnswer(call -> saved.put(call.getArgument(1), call.getArgument(2)))
+			.when(configManager).setRSProfileConfiguration(any(), any(), any());
+		when(configManager.getRSProfileConfiguration(any(), any())).thenAnswer(call -> saved.get(call.<String>getArgument(1)));
+		when(configManager.getRSProfileConfiguration(any(), any(), any())).thenAnswer(call -> saved.get(call.<String>getArgument(1)));
+
+		assertNull(update(STEP));
+		stashReturn.tookOut(UNIT);
+		assertNull("still on the step", update(STEP));
+	}
+
+	private EmoteClue update(ClueScroll clue)
+	{
+		return stashReturn.update(clue, carried);
+	}
+
+	private void logOutAndIn()
+	{
+		GameStateChanged event = new GameStateChanged();
+		event.setGameState(GameState.LOGIN_SCREEN);
+		stashReturn.onGameStateChanged(event);
+		stashReturn.load();
+	}
+
+	private void read()
+	{
+		MenuOptionClicked click = mock(MenuOptionClicked.class);
+		when(click.getMenuOption()).thenReturn("Read");
+		when(click.getItemId()).thenReturn(CLUE_ITEM);
+		stashReturn.onMenuOptionClicked(click);
 	}
 
 	@Test
-	public void allTheItemsMustBeCarried()
+	public void theItemsGoBackOnceTheStepIsDone()
 	{
-		Map<Integer, Integer> outfit = Map.of(1949, 1, 1007, 1);
-		assertTrue(StashReturn.carriesAll(Map.of(1949, 1, 1007, 1, 995, 100), outfit));
-		assertFalse(StashReturn.carriesAll(Map.of(1949, 1), outfit));
+		assertEquals("the clue is finished", STEP, update(null));
+		assertEquals("another step", STEP, update(OTHER));
 	}
 
 	@Test
-	public void goingFarOrTeleportingMovesOn()
+	public void loggingOutMidStepDoesNotEndIt()
 	{
-		WorldPoint near = AT_UNIT.dx(StashReturn.FAR_TILES);
-		WorldPoint far = AT_UNIT.dx(StashReturn.FAR_TILES + 1);
-		assertFalse(StashReturn.movedOn(null, near, UNIT));
-		assertTrue(StashReturn.movedOn(null, far, UNIT));
-		assertFalse("walking", StashReturn.movedOn(AT_UNIT.dx(2), AT_UNIT, UNIT));
-		assertTrue("teleporting", StashReturn.movedOn(AT_UNIT.dy(StashReturn.TELEPORT_TILES + 1), AT_UNIT, UNIT));
-		assertFalse("a unit upstairs is near", StashReturn.movedOn(null, AT_UNIT.dz(1), UNIT));
+		logOutAndIn();
+		assertNull("no clue known yet", update(null));
+		read();
+		assertNull(update(STEP));
+		assertEquals("the reminder is still there", STEP, update(null));
 	}
 
 	@Test
-	public void theItemsThatCameAreCounted()
+	public void loggingOutOnTheWayBackKeepsTheTrip()
 	{
-		assertEquals(Map.of(1949, 1, 995, 5), StashUnits.added(Map.of(995, 10, 1007, 1), Map.of(995, 15, 1949, 1)));
+		assertEquals(STEP, update(null));
+		logOutAndIn();
+		assertEquals(STEP, update(null));
+	}
+
+	@Test
+	public void readingTheSameClueAgainKeepsTheReminder()
+	{
+		// The clue was banked, which looks like the end of the step
+		assertEquals(STEP, update(null));
+		read();
+		assertNull(update(STEP));
+		assertEquals(STEP, update(null));
+	}
+
+	@Test
+	public void readingAnotherClueSkipsTheTrip()
+	{
+		assertEquals(STEP, update(null));
+		read();
+		assertNull(update(OTHER));
+		assertNull("for good", update(null));
+	}
+
+	@Test
+	public void bankingTheItemsPausesTheTrip()
+	{
+		assertEquals(STEP, update(null));
+		carried = Set.of();
+		assertNull(update(null));
+		carried = OUTFIT;
+		assertEquals(STEP, update(null));
+	}
+
+	@Test
+	public void thePyramidPlunderRobesGoBackWithoutTheSceptre()
+	{
+		EmoteClue plunder = PathLifecycleTest.emoteClue(STASHUnit._7TH_CHAMBER_OF_JALSAVRAH);
+		carried = Set.of(ItemID.ROGUETRADER_MENAPHITE_HAT, ItemID.ROGUETRADER_MENAPHITE_TOP, ItemID.ROGUETRADER_MENAPHITE_LEGS);
+		update(plunder);
+		stashReturn.tookOut(plunder.getStashUnit());
+		assertNull(update(plunder));
+		assertEquals(plunder, update(null));
+
+		carried = Set.of(ItemID.PHARAOHS_SCEPTRE);
+		assertNull(update(null));
+	}
+
+	@Test
+	public void readingAnotherClueEndsTheTripWithTheItemsBankedToo()
+	{
+		assertEquals(STEP, update(null));
+		carried = Set.of();
+		read();
+		assertNull(update(OTHER));
+		carried = OUTFIT;
+		assertNull(update(OTHER));
+	}
+
+	@Test
+	public void puttingTheItemsBackEndsTheTrip()
+	{
+		assertEquals(STEP, update(null));
+		stashReturn.filled(UNIT);
+		assertNull(update(null));
+	}
+
+	@Test
+	public void readingAMasterCluesNextStepIsWhatEndsThisOne()
+	{
+		// The scroll stays the same item, so the step is still the known one until the next is read
+		read();
+		assertEquals(STEP, update(OTHER));
+	}
+
+	@Test
+	public void onlyTheUnitOfTheStepCounts()
+	{
+		stashReturn.filled(UNIT);
+		update(STEP);
+		stashReturn.tookOut(STASHUnit.BARROWS_CHEST);
+		assertNull(update(null));
+	}
+
+	@Test
+	public void noReminderWhenTurnedOff()
+	{
+		when(config.remindStashPutBack()).thenReturn(false);
+		assertNull(update(null));
 	}
 }
