@@ -36,6 +36,7 @@ import net.runelite.client.plugins.cluescrolls.ClueScrollService;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.CoordinateClue;
 import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
+import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -243,6 +244,18 @@ public class PathLifecycleTest
 		carry(ItemID.SLAYER_NOSEPEG);
 		tickWith(SPECTRES);
 		verify(shortestPath, times(2)).requestPath(PLAYER, SPECTRES_STEP.places, List.of(), false);
+	}
+
+	@Test
+	public void sherlocksKillChallengeGoesToTheMonsterThenBackToSherlock()
+	{
+		String text = "kill a fiyr shade inside mort'tons shade catacombs.";
+		tickWith(SkillChallengeClue.forText(text, ""));
+		verify(shortestPath).requestPath(PLAYER, KillSteps.STEPS.get(text).places, List.of(), false);
+
+		// The game strikes the challenge through once it's completed
+		tickWith(SkillChallengeClue.forText("", "<str>" + text + "</str>"));
+		verify(shortestPath).requestPath(PLAYER, Set.of(ClueDestinations.SHERLOCK_LOCATION), List.of(), false);
 	}
 
 	@Test

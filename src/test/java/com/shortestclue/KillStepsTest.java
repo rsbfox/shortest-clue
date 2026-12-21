@@ -9,7 +9,9 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.Set;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
+import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
 import org.junit.Test;
 
 public class KillStepsTest
@@ -24,12 +26,14 @@ public class KillStepsTest
 	{
 		KillSteps.STEPS.forEach((text, step) ->
 		{
-			CrypticClue clue = CrypticClue.forText(text);
-			assertNotNull("No RuneLite clue has this text: " + text, clue);
+			ClueScroll clue = clue(text);
 			assertSame(step, killSteps.current(clue, Set.of()));
 			assertFalse("no monster to outline: " + text, step.npcIds.isEmpty());
 			step.items.forEach(group -> assertFalse(text, group.isEmpty()));
-			assertEquals("RuneLite's place or ours: " + text, step.places.isEmpty(), clue.getLocation(null) != null);
+			if (clue instanceof CrypticClue)
+			{
+				assertEquals("RuneLite's place or ours: " + text, step.places.isEmpty(), ((CrypticClue) clue).getLocation(null) != null);
+			}
 		});
 	}
 
@@ -56,5 +60,22 @@ public class KillStepsTest
 		killSteps.current(SPIRIT, BONES);
 		assertNull(killSteps.current(null, Set.of()));
 		assertSame(KillSteps.GET_BONES, killSteps.current(SPIRIT, Set.of()));
+	}
+
+	@Test
+	public void aCompletedOrOtherSherlockChallengeHasNoKill()
+	{
+		// The game strikes the challenge through once it's completed
+		assertNull(killSteps.current(SkillChallengeClue.forText("", "<str>slay a dust devil.</str>"), Set.of()));
+		assertNull(killSteps.current(clue("angle for an anglerfish whilst sporting the finest fishing gear."), Set.of()));
+	}
+
+	/** RuneLite's clue for this text: a cryptic clue, or Sherlock's challenge not completed yet. */
+	private static ClueScroll clue(String text)
+	{
+		ClueScroll clue = CrypticClue.forText(text);
+		clue = clue == null ? SkillChallengeClue.forText(text, "") : clue;
+		assertNotNull("No RuneLite clue has this text: " + text, clue);
+		return clue;
 	}
 }

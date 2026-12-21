@@ -10,13 +10,14 @@ import net.runelite.api.gameval.ItemID;
 import net.runelite.client.game.ItemVariationMapping;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
+import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
 
 /**
- * Clue steps done by killing a monster, keyed by the clue's text. Most have no location in RuneLite.
+ * Clue steps done by killing a monster, keyed by the clue's text or Sherlock's challenge. Most have no location in RuneLite.
  *
  * <p>Places are the spawns listed on each monster's OSRS Wiki page, one tile per group of spawns; areas only open on a
  * Slayer task or during a quest are left out. NPCs are the ones the game counts, from its clue helper table 20 (cache
- * 2777). Items are those the wiki says the kill can't be done without.
+ * 2777); Sherlock's aren't in it, so theirs are from the wiki. Items are those the wiki says the kill can't be done without.
  */
 final class KillSteps
 {
@@ -110,7 +111,36 @@ final class KillSteps
 		), Set.of(14420, 14421))),
 		// Shellbane gryphon: RuneLite has its place
 		Map.entry("Their bane awaits, but don't be going in there without permission.", new KillStep(
-			Set.of(), Set.of(14860)))
+			Set.of(), Set.of(14860))),
+		// Sherlock: dust devil (Wiki: Dust devil)
+		Map.entry("slay a dust devil.", new KillStep(Set.of(
+			new WorldPoint(1713, 10013, 0), // Catacombs of Kourend
+			new WorldPoint(1716, 10033, 0), // Catacombs of Kourend
+			new WorldPoint(3218, 9365, 0) // Smoke Dungeon
+		), Set.of(423, 7249, 11238), anyOf(ItemID.SLAYER_FACEMASK, ItemID.SLAYER_HELM))),
+		// Sherlock: nechryael (Wiki: Nechryael)
+		Map.entry("slay a nechryael in the slayer tower.", new KillStep(Set.of(
+			new WorldPoint(3439, 3570, 2) // Slayer Tower
+		), Set.of(8, 11))),
+		// Sherlock: spiritual mage (Wiki: Spiritual mage). In the God Wars Dungeon only Saradomin's by the rope down:
+		// any god's mage counts, and the others are farther in.
+		Map.entry("kill the spiritual, magic and godly whilst representing their own god.", new KillStep(Set.of(
+			new WorldPoint(2887, 5311, 2) // God Wars Dungeon: Saradomin
+		), Set.of(2212, 2244, 3161, 3168, 11292))),
+		// Sherlock: fiyr shade (Wiki: Fiyr Shade)
+		Map.entry("kill a fiyr shade inside mort'tons shade catacombs.", new KillStep(Set.of(
+			new WorldPoint(3463, 9709, 0) // Shade Catacombs
+		), Set.of(1285, 1286),
+			// A silver or gold shade key opens the way to them
+			anyOf(ItemID.SHADEKEY_SILVER_BLOODRED, ItemID.SHADEKEY_SILVER_BROWN, ItemID.SHADEKEY_SILVER_CRIMSON,
+				ItemID.SHADEKEY_SILVER_BLACK, ItemID.SHADEKEY_SILVER_PURPLE, ItemID.SHADEKEY_GOLD_BLOODRED,
+				ItemID.SHADEKEY_GOLD_BROWN, ItemID.SHADEKEY_GOLD_CRIMSON, ItemID.SHADEKEY_GOLD_BLACK,
+				ItemID.SHADEKEY_GOLD_PURPLE))),
+		// Sherlock: lizardman shaman (Wiki: Lizardman shaman)
+		Map.entry("kill a lizardman shaman.", new KillStep(Set.of(
+			new WorldPoint(1424, 3700, 0), // Lizardman Canyon
+			new WorldPoint(1290, 10098, 0) // Lizardman Temple
+		), Set.of(6766, 6767, 7744, 7745, 8565)))
 	);
 
 	/**
@@ -163,7 +193,7 @@ final class KillSteps
 	/** What the clue needs killed now, or null. Called once a game tick, as it counts the spirit's time. */
 	KillStep current(ClueScroll clue, Set<Integer> carried)
 	{
-		String text = clue instanceof CrypticClue ? ((CrypticClue) clue).getText() : "";
+		String text = text(clue);
 		if (!BARBARIAN_SPIRIT_STEP.equals(text))
 		{
 			barbarianSpiritTicksLeft = 0;
@@ -180,6 +210,17 @@ final class KillSteps
 			return KILL_SPIRIT;
 		}
 		return GET_BONES;
+	}
+
+	private static String text(ClueScroll clue)
+	{
+		if (clue instanceof CrypticClue)
+		{
+			return ((CrypticClue) clue).getText();
+		}
+		// Once the challenge is completed, it's back to Sherlock
+		return clue instanceof SkillChallengeClue && !((SkillChallengeClue) clue).isChallengeCompleted()
+			? ((SkillChallengeClue) clue).getRawChallenge() : "";
 	}
 
 	private static Set<Integer> anyOf(int... itemIds)
