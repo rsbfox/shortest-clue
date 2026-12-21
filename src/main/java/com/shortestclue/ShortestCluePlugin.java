@@ -82,6 +82,9 @@ public class ShortestCluePlugin extends Plugin
 
 	private List<Set<Integer>> currentRequiredItems = List.of();
 
+	/** Whether the path stays up when the player gets near its end. */
+	private boolean currentStayUp;
+
 	/** The item groups Shortest Path was last asked about, or null to ask again. */
 	private List<Set<Integer>> askedAbout;
 
@@ -206,11 +209,14 @@ public class ShortestCluePlugin extends Plugin
 			return;
 		}
 
-		List<Set<Integer>> itemsToBring = config.requireItems() ? itemsToBring(killStep, carried) : List.of();
+		List<Set<Integer>> itemsToBring = config.requireItems() ? itemsToBring(clue, killStep, carried) : List.of();
 		List<Set<Integer>> requiredItems = requiredItems(clue, itemsToBring);
-		if (!newDests.equals(this.currentDests) || !requiredItems.equals(this.currentRequiredItems))
+		// The way to the bank for an item can start at or pass the clue's place. Else near is enough, as places aren't exact
+		boolean stayUp = requiredItems.stream().anyMatch(group -> Collections.disjoint(group, carried));
+		if (!newDests.equals(this.currentDests) || !requiredItems.equals(this.currentRequiredItems)
+			|| stayUp != this.currentStayUp)
 		{
-			pathTo(newDests, requiredItems);
+			pathTo(newDests, requiredItems, stayUp);
 		}
 		askAbout(itemsToBring);
 	}
@@ -228,10 +234,11 @@ public class ShortestCluePlugin extends Plugin
 	}
 
 	/** What the clue step needs and the player doesn't carry, as groups of which any one item will do. */
-	private static List<Set<Integer>> itemsToBring(KillSteps.KillStep killStep, Set<Integer> carried)
+	private static List<Set<Integer>> itemsToBring(ClueScroll clue, KillSteps.KillStep killStep, Set<Integer> carried)
 	{
-		return killStep == null ? List.of() : killStep.items.stream()
-			.filter(group -> Collections.disjoint(group, carried)).collect(Collectors.toList());
+		Set<Integer> asked = ClueItems.forClue(clue);
+		List<Set<Integer>> items = killStep != null ? killStep.items : asked != null ? List.of(asked) : List.of();
+		return items.stream().filter(group -> Collections.disjoint(group, carried)).collect(Collectors.toList());
 	}
 
 	private List<Set<Integer>> requiredItems(ClueScroll clue, List<Set<Integer>> itemsToBring)
@@ -270,7 +277,7 @@ public class ShortestCluePlugin extends Plugin
 		shortestPath.clearPath();
 	}
 
-	private void pathTo(Set<WorldPoint> targets, List<Set<Integer>> requiredItems)
+	private void pathTo(Set<WorldPoint> targets, List<Set<Integer>> requiredItems, boolean stayUp)
 	{
 		if (client.getLocalPlayer() == null || targets == null || targets.isEmpty())
 		{
@@ -279,8 +286,9 @@ public class ShortestCluePlugin extends Plugin
 
 		this.currentDests = new HashSet<>(targets);
 		this.currentRequiredItems = List.copyOf(requiredItems);
+		this.currentStayUp = stayUp;
 		shortestPath.requestPath(client.getLocalPlayer().getWorldLocation(), targets, requiredItems,
-			ClueDestinations.requiresWilderness(targets));
+			ClueDestinations.requiresWilderness(targets), stayUp);
 		if (keyOnMap != null && targets.equals(keyOnMap.npcLocations) && targets.size() > 1)
 		{
 			// Which spot the path goes to. After the path, which cancels the questions before it

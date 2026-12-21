@@ -40,6 +40,7 @@ import net.runelite.client.plugins.cluescrolls.ClueScrollService;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
 import net.runelite.client.plugins.cluescrolls.clues.CoordinateClue;
 import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
+import net.runelite.client.plugins.cluescrolls.clues.FaloTheBardClue;
 import net.runelite.client.plugins.cluescrolls.clues.SkillChallengeClue;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
 import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
@@ -126,7 +127,27 @@ public class PathLifecycleTest
 	{
 		tickWith(clueAt(VARROCK));
 		tickWith(clueAt(VARROCK));
-		verify(shortestPath, times(1)).requestPath(PLAYER, Set.of(VARROCK), List.of(), false);
+		verify(shortestPath, times(1)).requestPath(PLAYER, Set.of(VARROCK), List.of(), false, false);
+	}
+
+	@Test
+	public void faloIsBroughtTheItemHeAsksFor()
+	{
+		ClueScroll grace = FaloTheBardClue.forText("A mark used to increase one's grace, found atop a seer's place.");
+		Set<WorldPoint> falo = Set.of(ClueDestinations.FALO_THE_BARD_LOCATION);
+
+		tickWith(grace);
+		verify(shortestPath).requestPath(PLAYER, falo, List.of(), false, false);
+
+		when(config.requireItems()).thenReturn(true);
+		tickWith(grace);
+		tickWith(grace);
+		verify(shortestPath, times(1)).requestPath(PLAYER, falo, List.of(Set.of(ItemID.GRACE)), false, true);
+
+		// Once it's carried, the path only goes to Falo
+		carry(ItemID.GRACE);
+		tickWith(grace);
+		verify(shortestPath, times(2)).requestPath(PLAYER, falo, List.of(), false, false);
 	}
 
 	@Test
@@ -153,7 +174,7 @@ public class PathLifecycleTest
 		tickWith(clueAt(VARROCK));
 		tickWith(clueWithoutLocation());
 		tickWith(clueAt(VARROCK));
-		verify(shortestPath, times(2)).requestPath(PLAYER, Set.of(VARROCK), List.of(), false);
+		verify(shortestPath, times(2)).requestPath(PLAYER, Set.of(VARROCK), List.of(), false, false);
 	}
 
 	@Test
@@ -163,7 +184,7 @@ public class PathLifecycleTest
 		tickWith(clueAt(VARROCK));
 		tickWith(null);
 		tickWith(clueAt(VARROCK));
-		verify(shortestPath, times(2)).requestPath(PLAYER, Set.of(VARROCK), List.of(), false);
+		verify(shortestPath, times(2)).requestPath(PLAYER, Set.of(VARROCK), List.of(), false, false);
 	}
 
 	@Test
@@ -174,7 +195,7 @@ public class PathLifecycleTest
 		when(pluginManager.getPlugins()).thenReturn(List.of());
 		tickWith(clueAt(VARROCK));
 		verify(shortestPath, never()).clearPath();
-		verify(shortestPath, never()).requestPath(any(), any(), any(), anyBoolean());
+		verify(shortestPath, never()).requestPath(any(), any(), any(), anyBoolean(), anyBoolean());
 	}
 
 	@Test
@@ -200,7 +221,7 @@ public class PathLifecycleTest
 			tickWith(CrypticClue.forText(step));
 			tickWith(CrypticClue.forText(step));
 			InOrder pathThenQuery = inOrder(shortestPath);
-			pathThenQuery.verify(shortestPath).requestPath(eq(PLAYER), eq(key.npcLocations), eq(List.of()), anyBoolean());
+			pathThenQuery.verify(shortestPath).requestPath(eq(PLAYER), eq(key.npcLocations), eq(List.of()), anyBoolean(), anyBoolean());
 			WorldPoint spot = key.npcLocations.iterator().next();
 			if (key.npcLocations.size() > 1)
 			{
@@ -230,16 +251,21 @@ public class PathLifecycleTest
 		assertTrue(dig.isRequiresSpade());
 		// The tile we send, after any correction
 		Set<WorldPoint> digSpot = ClueDestinations.forClue(dig, null);
+		List<Set<Integer>> spade = List.of(Set.of(ItemID.SPADE, ItemID.EASTER23_SPADE));
 
 		when(config.requireItems()).thenReturn(true);
 		tickWith(dig);
-		verify(shortestPath).requestPath(PLAYER, digSpot, List.of(Set.of(ItemID.SPADE, ItemID.EASTER23_SPADE)), false);
+		verify(shortestPath).requestPath(PLAYER, digSpot, spade, false, true);
+		// With a spade the path ends near the spot as usual
+		carry(ItemID.EASTER23_SPADE);
+		tickWith(dig);
+		verify(shortestPath).requestPath(PLAYER, digSpot, spade, false, false);
 		reset(shortestPath);
 
 		// Turning the setting off sends the path again without the spade
 		when(config.requireItems()).thenReturn(false);
 		tickWith(dig);
-		verify(shortestPath).requestPath(PLAYER, digSpot, List.of(), false);
+		verify(shortestPath).requestPath(PLAYER, digSpot, List.of(), false, false);
 	}
 
 	@Test
@@ -252,19 +278,19 @@ public class PathLifecycleTest
 
 		follow(NpcID.CORGI_TAN);
 		tickWith(dig);
-		verify(shortestPath).requestPath(PLAYER, digSpot, List.of(), false);
+		verify(shortestPath).requestPath(PLAYER, digSpot, List.of(), false, false);
 		reset(shortestPath);
 
 		// Dismissing the dog asks for the spade again
 		when(client.getFollower()).thenReturn(null);
 		tickWith(dig);
-		verify(shortestPath).requestPath(PLAYER, digSpot, spade, false);
+		verify(shortestPath).requestPath(PLAYER, digSpot, spade, false, true);
 		reset(shortestPath);
 
 		// A puppy can't dig
 		follow(NpcID.CORGI_TAN_PUPPY);
 		tickWith(dig);
-		verify(shortestPath, never()).requestPath(any(), any(), any(), anyBoolean());
+		verify(shortestPath, never()).requestPath(any(), any(), any(), anyBoolean(), anyBoolean());
 	}
 
 	private void follow(int npcId)
@@ -279,15 +305,15 @@ public class PathLifecycleTest
 	{
 		tickWith(SPECTRES);
 		verify(killOutlines).show(SPECTRES_STEP.npcIds);
-		verify(shortestPath).requestPath(PLAYER, SPECTRES_STEP.places, List.of(), false);
+		verify(shortestPath).requestPath(PLAYER, SPECTRES_STEP.places, List.of(), false, false);
 
 		when(config.requireItems()).thenReturn(true);
 		tickWith(SPECTRES);
-		verify(shortestPath).requestPath(PLAYER, SPECTRES_STEP.places, SPECTRES_STEP.items, false);
+		verify(shortestPath).requestPath(PLAYER, SPECTRES_STEP.places, SPECTRES_STEP.items, false, true);
 
 		carry(ItemID.SLAYER_NOSEPEG);
 		tickWith(SPECTRES);
-		verify(shortestPath, times(2)).requestPath(PLAYER, SPECTRES_STEP.places, List.of(), false);
+		verify(shortestPath, times(2)).requestPath(PLAYER, SPECTRES_STEP.places, List.of(), false, false);
 	}
 
 	@Test
@@ -295,11 +321,11 @@ public class PathLifecycleTest
 	{
 		String text = "kill a fiyr shade inside mort'tons shade catacombs.";
 		tickWith(SkillChallengeClue.forText(text, ""));
-		verify(shortestPath).requestPath(PLAYER, KillSteps.STEPS.get(text).places, List.of(), false);
+		verify(shortestPath).requestPath(PLAYER, KillSteps.STEPS.get(text).places, List.of(), false, false);
 
 		// The game strikes the challenge through once it's completed
 		tickWith(SkillChallengeClue.forText("", "<str>" + text + "</str>"));
-		verify(shortestPath).requestPath(PLAYER, Set.of(ClueDestinations.SHERLOCK_LOCATION), List.of(), false);
+		verify(shortestPath).requestPath(PLAYER, Set.of(ClueDestinations.SHERLOCK_LOCATION), List.of(), false, false);
 	}
 
 	@Test
@@ -309,7 +335,7 @@ public class PathLifecycleTest
 		tickWith(SPECTRES);
 		answer("shortestclue-items", Map.of("missingItems", List.of(List.copyOf(SPECTRES_STEP.items.get(0)))));
 		tickWith(SPECTRES);
-		verify(shortestPath).requestPath(PLAYER, SPECTRES_STEP.places, List.of(Set.of(ItemID.SLAYER_NOSEPEG)), false);
+		verify(shortestPath).requestPath(PLAYER, SPECTRES_STEP.places, List.of(Set.of(ItemID.SLAYER_NOSEPEG)), false, true);
 	}
 
 	@Test
@@ -336,6 +362,6 @@ public class PathLifecycleTest
 	{
 		String step = "Scattered coins and gems fill the floor. The chest you seek is in the north east.";
 		tickWith(CrypticClue.forText(step));
-		verify(shortestPath).requestPath(PLAYER, KeySteps.STEPS.get(step).npcLocations, List.of(), true);
+		verify(shortestPath).requestPath(PLAYER, KeySteps.STEPS.get(step).npcLocations, List.of(), true, false);
 	}
 }

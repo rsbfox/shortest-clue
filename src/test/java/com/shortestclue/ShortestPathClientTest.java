@@ -1,6 +1,7 @@
 package com.shortestclue;
 
 import static org.junit.Assert.assertEquals;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -49,7 +50,7 @@ public class ShortestPathClientTest
 	@Test
 	public void pathRequestCarriesStartAndTargets()
 	{
-		client.requestPath(START, TARGETS, List.of(), false);
+		client.requestPath(START, TARGETS, List.of(), false, false);
 		PluginMessage message = posted();
 		assertEquals("shortestpath", message.getNamespace());
 		assertEquals("path", message.getName());
@@ -62,7 +63,7 @@ public class ShortestPathClientTest
 	{
 		WorldPoint other = new WorldPoint(3100, 3100, 0);
 		List<Set<Integer>> spade = List.of(Set.of(952));
-		client.requestPath(START, Set.of(TARGETS.iterator().next(), other), spade, false);
+		client.requestPath(START, Set.of(TARGETS.iterator().next(), other), spade, false, false);
 		assertEquals(Set.of(
 				Map.of("point", TARGETS.iterator().next(), "requirements", spade),
 				Map.of("point", other, "requirements", spade)),
@@ -72,7 +73,7 @@ public class ShortestPathClientTest
 	@Test
 	public void avoidWildernessDefaultsToOnWhenUnset()
 	{
-		client.requestPath(START, TARGETS, List.of(), false);
+		client.requestPath(START, TARGETS, List.of(), false, false);
 		assertEquals(true, avoidWildernessSent());
 	}
 
@@ -80,7 +81,7 @@ public class ShortestPathClientTest
 	public void avoidWildernessFollowsUserSetting()
 	{
 		when(configManager.getConfiguration("shortestpath", "avoidWilderness")).thenReturn("false");
-		client.requestPath(START, TARGETS, List.of(), false);
+		client.requestPath(START, TARGETS, List.of(), false, false);
 		assertEquals(false, avoidWildernessSent());
 	}
 
@@ -88,8 +89,18 @@ public class ShortestPathClientTest
 	public void wildernessOnlyTargetsOverrideUserSetting()
 	{
 		when(configManager.getConfiguration("shortestpath", "avoidWilderness")).thenReturn("true");
-		client.requestPath(START, TARGETS, List.of(), true);
+		client.requestPath(START, TARGETS, List.of(), true, false);
 		assertEquals(false, avoidWildernessSent());
+	}
+
+	@Test
+	public void aPathCanStayUpNearItsTarget()
+	{
+		client.requestPath(START, TARGETS, List.of(), false, false);
+		assertEquals("the player's own setting", Map.of("avoidWilderness", true), posted().getData().get("config"));
+		clearInvocations(eventBus);
+		client.requestPath(START, TARGETS, List.of(), false, true);
+		assertEquals(Map.of("avoidWilderness", true, "finishDistance", -1), posted().getData().get("config"));
 	}
 
 	@Test

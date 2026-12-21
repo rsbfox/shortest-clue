@@ -35,8 +35,11 @@ class ShortestPathClient
 	/**
 	 * Paths to the closest of {@code targets}, arriving with one item from each
 	 * group in {@code requiredItems} and visiting a bank when necessary.
+	 *
+	 * @param stayUp whether to keep the path up once it gets near a target, until another path or a clear
 	 */
-	void requestPath(WorldPoint start, Set<WorldPoint> targets, List<Set<Integer>> requiredItems, boolean wildernessRequired)
+	void requestPath(WorldPoint start, Set<WorldPoint> targets, List<Set<Integer>> requiredItems,
+		boolean wildernessRequired, boolean stayUp)
 	{
 		// Only the identified steps override avoidWilderness; every other path
 		// sends back the user's current setting so a prior override doesn't leak.
@@ -50,6 +53,10 @@ class ShortestPathClient
 
 		Map<String, Object> configOverride = new HashMap<>();
 		configOverride.put("avoidWilderness", wildernessRequired ? Boolean.FALSE : avoidWilderness);
+		if (stayUp)
+		{
+			configOverride.put("finishDistance", -1);
+		}
 		data.put("config", configOverride);
 		eventBus.post(new PluginMessage(NAMESPACE, "path", data));
 	}
