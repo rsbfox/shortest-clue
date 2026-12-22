@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import net.runelite.api.coords.WorldPoint;
@@ -37,21 +38,36 @@ class ShortestPathClient
 	 */
 	void requestPath(WorldPoint start, Set<WorldPoint> targets, List<Set<Integer>> requiredItems, boolean wildernessRequired)
 	{
+		// Only the identified steps override avoidWilderness; every other path
+		// sends back the user's current setting so a prior override doesn't leak.
+		String avoidWildernessConfig = configManager.getConfiguration(NAMESPACE, "avoidWilderness");
+		boolean avoidWilderness = avoidWildernessConfig == null || Boolean.parseBoolean(avoidWildernessConfig);
+
 		Map<String, Object> data = new HashMap<>();
 		data.put("start", start);
 		// Plain points when no items are needed, for plugins that can't read the wrapped ones
 		data.put("target", requiredItems.isEmpty() ? targets : targetMaps(targets, requiredItems));
 
-		data.put("config", configOverride(wildernessRequired));
+		Map<String, Object> configOverride = new HashMap<>();
+		configOverride.put("avoidWilderness", wildernessRequired ? Boolean.FALSE : avoidWilderness);
+		data.put("config", configOverride);
 		eventBus.post(new PluginMessage(NAMESPACE, "path", data));
 	}
 
-	/**
-	 * Sets the settings a path would have without showing one, so a query searches with them.
-	 */
-	void applySettings(boolean wildernessRequired)
+	private static Set<Map<String, Object>> targetMaps(Set<WorldPoint> targets, List<Set<Integer>> requiredItems)
 	{
-		eventBus.post(new PluginMessage(NAMESPACE, "path", Map.of("config", configOverride(wildernessRequired))));
+		Set<Map<String, Object>> targetMaps = new HashSet<>();
+		for (WorldPoint target : targets)
+		{
+			Map<String, Object> targetMap = new HashMap<>();
+			targetMap.put("point", target);
+			if (!requiredItems.isEmpty())
+			{
+				targetMap.put("requirements", requiredItems);
+			}
+			targetMaps.add(targetMap);
+		}
+		return targetMaps;
 	}
 
 	/**
@@ -71,32 +87,12 @@ class ShortestPathClient
 		return NAMESPACE.equals(message.getNamespace()) && "result".equals(message.getName());
 	}
 
-	private Map<String, Object> configOverride(boolean wildernessRequired)
+	/** The required item groups of a query that Shortest Path found neither carried nor in the bank. */
+	@SuppressWarnings("unchecked")
+	static Set<Set<Integer>> missingItems(PluginMessage result)
 	{
-		// Only the identified steps override avoidWilderness; every other path
-		// sends back the user's current setting so a prior override doesn't leak.
-		String avoidWildernessConfig = configManager.getConfiguration(NAMESPACE, "avoidWilderness");
-		boolean avoidWilderness = avoidWildernessConfig == null || Boolean.parseBoolean(avoidWildernessConfig);
-
-		Map<String, Object> configOverride = new HashMap<>();
-		configOverride.put("avoidWilderness", wildernessRequired ? Boolean.FALSE : avoidWilderness);
-		return configOverride;
-	}
-
-	private static Set<Map<String, Object>> targetMaps(Set<WorldPoint> targets, List<Set<Integer>> requiredItems)
-	{
-		Set<Map<String, Object>> targetMaps = new HashSet<>();
-		for (WorldPoint target : targets)
-		{
-			Map<String, Object> targetMap = new HashMap<>();
-			targetMap.put("point", target);
-			if (!requiredItems.isEmpty())
-			{
-				targetMap.put("requirements", requiredItems);
-			}
-			targetMaps.add(targetMap);
-		}
-		return targetMaps;
+		List<List<Integer>> missing = (List<List<Integer>>) result.getData().getOrDefault("missingItems", List.of());
+		return missing.stream().map(Set::copyOf).collect(Collectors.toSet());
 	}
 
 	void clearPath()

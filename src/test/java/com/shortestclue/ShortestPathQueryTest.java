@@ -44,19 +44,18 @@ public class ShortestPathQueryTest
 	}
 
 	@Test
-	public void settingsAreSentWithoutAPath()
-	{
-		client.applySettings(true);
-		PluginMessage message = posted();
-		assertEquals("path", message.getName());
-		assertEquals(Map.of("config", Map.of("avoidWilderness", false)), message.getData());
-	}
-
-	@Test
 	public void onlyShortestPathResultsAreQueryResults()
 	{
 		assertTrue(ShortestPathClient.isQueryResult(new PluginMessage("shortestpath", "result")));
 		assertFalse(ShortestPathClient.isQueryResult(new PluginMessage("shortestpath", "path")));
 		assertFalse(ShortestPathClient.isQueryResult(new PluginMessage("other", "result")));
+	}
+
+	@Test
+	public void theItemsShortestPathDoesNotFindAreReadFromItsAnswer()
+	{
+		assertEquals(Set.of(Set.of(952, 28045), Set.of(590)), ShortestPathClient.missingItems(new PluginMessage("shortestpath",
+			"result", Map.of("missingItems", List.of(List.of(952, 28045), List.of(590))))));
+		assertEquals(Set.of(), ShortestPathClient.missingItems(new PluginMessage("shortestpath", "result", Map.of("id", "q"))));
 	}
 }

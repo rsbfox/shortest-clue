@@ -3,6 +3,7 @@ package com.shortestclue;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -11,17 +12,24 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.inject.Guice;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.runelite.api.Client;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.NpcID;
-import net.runelite.client.callback.ClientThread;
-import net.runelite.client.game.npcoverlay.NpcOverlayService;
+import net.runelite.client.events.PluginMessage;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.cluescrolls.ClueScrollPlugin;
 import net.runelite.client.plugins.cluescrolls.ClueScrollService;
@@ -38,12 +46,16 @@ public class PathLifecycleTest
 {
 	private static final WorldPoint PLAYER = new WorldPoint(3222, 3218, 0);
 	private static final WorldPoint VARROCK = new WorldPoint(3212, 3428, 0);
+	private static final CrypticClue SPECTRES =
+		CrypticClue.forText("You'll have to plug your nose if you use this source of herbs.");
+	private static final KillSteps.KillStep SPECTRES_STEP = KillSteps.STEPS.get(SPECTRES.getText());
 
+	private final Client client = mock(Client.class);
 	private final ClueScrollService clueService = mock(ClueScrollService.class);
 	private final PluginManager pluginManager = mock(PluginManager.class);
 	private final ShortestClueConfig config = mock(ShortestClueConfig.class);
 	private final ShortestPathClient shortestPath = mock(ShortestPathClient.class);
-	private final Client client = mock(Client.class);
+	private final KillOutlines killOutlines = mock(KillOutlines.class);
 	private ShortestCluePlugin plugin;
 
 	@Before
@@ -58,12 +70,11 @@ public class PathLifecycleTest
 		plugin = Guice.createInjector(binder ->
 		{
 			binder.bind(Client.class).toInstance(client);
-			binder.bind(ClientThread.class).toInstance(mock(ClientThread.class));
 			binder.bind(PluginManager.class).toInstance(pluginManager);
 			binder.bind(ClueScrollService.class).toInstance(clueService);
 			binder.bind(ShortestClueConfig.class).toInstance(config);
 			binder.bind(ShortestPathClient.class).toInstance(shortestPath);
-			binder.bind(NpcOverlayService.class).toInstance(mock(NpcOverlayService.class));
+			binder.bind(KillOutlines.class).toInstance(killOutlines);
 		}).getInstance(ShortestCluePlugin.class);
 	}
 
@@ -71,6 +82,21 @@ public class PathLifecycleTest
 	{
 		when(clueService.getClue()).thenReturn(clue);
 		plugin.onGameTick(new GameTick());
+	}
+
+	private void carry(int... itemIds)
+	{
+		ItemContainer inventory = mock(ItemContainer.class);
+		when(inventory.getItems()).thenReturn(Arrays.stream(itemIds).mapToObj(id -> new Item(id, 1)).toArray(Item[]::new));
+		when(client.getItemContainer(InventoryID.INV)).thenReturn(inventory);
+	}
+
+	/** Shortest Path's answer to one of the plugin's questions. */
+	private void answer(String question, Map<String, Object> answer)
+	{
+		Map<String, Object> data = new HashMap<>(answer);
+		data.put("id", question);
+		plugin.onPluginMessage(new PluginMessage("shortestpath", "result", data));
 	}
 
 	private static ClueScroll clueAt(WorldPoint location)
@@ -114,6 +140,16 @@ public class PathLifecycleTest
 	{
 		tickWith(clueAt(VARROCK));
 		tickWith(clueWithoutLocation());
+		tickWith(clueAt(VARROCK));
+		verify(shortestPath, times(2)).requestPath(PLAYER, Set.of(VARROCK), List.of(), false);
+	}
+
+	@Test
+	public void afterAClueIsGoneTheNextPathIsSentEvenToTheSamePlace()
+	{
+		when(config.clearPathOnClueLost()).thenReturn(false);
+		tickWith(clueAt(VARROCK));
+		tickWith(null);
 		tickWith(clueAt(VARROCK));
 		verify(shortestPath, times(2)).requestPath(PLAYER, Set.of(VARROCK), List.of(), false);
 	}
@@ -191,5 +227,50 @@ public class PathLifecycleTest
 		NPC follower = mock(NPC.class);
 		when(follower.getId()).thenReturn(npcId);
 		when(client.getFollower()).thenReturn(follower);
+	}
+
+	@Test
+	public void aKillStepGoesToItsMonsterWithTheItemsNotCarried()
+	{
+		tickWith(SPECTRES);
+		verify(killOutlines).show(SPECTRES_STEP.npcIds);
+		verify(shortestPath).requestPath(PLAYER, SPECTRES_STEP.places, List.of(), false);
+
+		when(config.requireItems()).thenReturn(true);
+		tickWith(SPECTRES);
+		verify(shortestPath).requestPath(PLAYER, SPECTRES_STEP.places, SPECTRES_STEP.items, false);
+
+		carry(ItemID.SLAYER_NOSEPEG);
+		tickWith(SPECTRES);
+		verify(shortestPath, times(2)).requestPath(PLAYER, SPECTRES_STEP.places, List.of(), false);
+	}
+
+	@Test
+	public void anItemShortestPathDoesNotFindIsNamedByOneOfItsKinds()
+	{
+		when(config.requireItems()).thenReturn(true);
+		tickWith(SPECTRES);
+		answer("shortestclue-items", Map.of("missingItems", List.of(List.copyOf(SPECTRES_STEP.items.get(0)))));
+		tickWith(SPECTRES);
+		verify(shortestPath).requestPath(PLAYER, SPECTRES_STEP.places, List.of(Set.of(ItemID.SLAYER_NOSEPEG)), false);
+	}
+
+	@Test
+	public void shortestPathIsAskedAboutItemsOnceAndAgainWhenItsAnswerMayChange()
+	{
+		when(config.requireItems()).thenReturn(true);
+		tickWith(SPECTRES);
+		tickWith(SPECTRES);
+		answer("shortestclue-items", Map.of("missingItems", List.of()));
+		tickWith(SPECTRES);
+		verify(shortestPath, times(1)).query(eq("shortestclue-items"), any(), any(), eq(SPECTRES_STEP.items));
+		answer("shortestclue-items", Map.of("reason", "CANCELLED"));
+		tickWith(SPECTRES);
+		verify(shortestPath, times(2)).query(any(), any(), any(), any());
+		WidgetLoaded bank = new WidgetLoaded();
+		bank.setGroupId(InterfaceID.BANKMAIN);
+		plugin.onWidgetLoaded(bank);
+		tickWith(SPECTRES);
+		verify(shortestPath, times(3)).query(any(), any(), any(), any());
 	}
 }
