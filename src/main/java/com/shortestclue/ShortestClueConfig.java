@@ -12,7 +12,8 @@ public interface ShortestClueConfig extends Config
 	@ConfigItem(
 		keyName = "clearPathOnClueLost",
 		name = "Clear path when clue lost",
-		description = "Clears the displayed path when the active clue disappears (e.g. the clue scroll is stored or the step is completed).",
+		description = "Clears the displayed path when the active clue disappears<br>"
+			+ "(e.g. the clue scroll is stored or the step is completed).",
 		position = 0
 	)
 	default boolean clearPathOnClueLost()
