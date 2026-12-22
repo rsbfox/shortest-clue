@@ -1,13 +1,15 @@
 package com.shortestclue;
 
+import com.google.common.collect.Sets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
@@ -31,10 +33,9 @@ import net.runelite.client.plugins.cluescrolls.clues.hotcold.HotColdSolver;
 import net.runelite.client.plugins.cluescrolls.clues.hotcold.HotColdTemperature;
 
 /**
- * Hot/cold clues: where to feel the strange device next ({@link HotColdPlanner}). It keeps the readings of the clue
- * RuneLite's solver is narrowing down, and after each reading asks Shortest Path, without showing anything, for the
- * route to each area's remaining spots, or to each spot once few are left: the tiles along those routes, after its
- * teleports too, are the places tried for the next reading.
+ * Hot/cold clues: where to feel the strange device next ({@link HotColdPlanner}). After each reading it asks Shortest
+ * Path, without showing anything, for the route to each area's remaining spots, or to each spot once few are left: the
+ * tiles along those routes, after its teleports too, are the places tried for the next reading.
  */
 @Singleton
 class HotColdHelper
@@ -59,13 +60,17 @@ class HotColdHelper
 	private final Client client;
 	private final ShortestPathClient shortestPath;
 
-	/** The solver the readings and routes belong to; a new one (the clue read again) starts over. */
+	/** The solver of the clue all this is about; a new one (the clue read again) starts over. */
 	private HotColdSolver solver;
-	private HotColdClue clue;
-	private final List<HotColdPlanner.Reading> readings = new ArrayList<>();
-	/** What the routes were asked for: the spots left and the last reading's tile. */
-	private int askedCount = -1;
-	private WorldPoint askedLast;
+	private Set<HotColdTemperature> temperatures;
+	/**
+	 * The spots whose centre didn't fit a reading. RuneLite's solver keeps those with only the edge of their dig area in
+	 * its range (the centres may be a little off); counting them like the others made the plan feel on and on, waiting
+	 * for a reading that told them apart.
+	 */
+	private final Set<HotColdLocation> unlikely = EnumSet.noneOf(HotColdLocation.class);
+	/** What the routes were asked for: the number of spots left and the last reading's tile. Null to ask again. */
+	private List<Object> askedFor;
 	/** The tiles along the routes, with the ticks to get to each. */
 	private final Map<WorldPoint, Double> places = new HashMap<>();
 	/** Queries waiting for an answer, by id: their targets. */
@@ -75,8 +80,6 @@ class HotColdHelper
 
 	/** Where to feel the device next; null when nowhere (yet). */
 	private WorldPoint feelTile;
-	/** Whether the tile was chosen for the readings so far: it stays until the next one. */
-	private boolean chosen;
 	/** Where the player was a tick ago. */
 	private WorldPoint playerBefore;
 
@@ -90,62 +93,73 @@ class HotColdHelper
 	/** Works out where to feel the device next for this clue, once a tick on the client thread. Null clears it. */
 	void update(@Nullable ClueScroll clue, Set<Integer> carried)
 	{
-		if (!(clue instanceof HotColdClue) || client.getLocalPlayer() == null)
-		{
-			reset();
-			return;
-		}
-		HotColdClue hotCold = (HotColdClue) clue;
-		HotColdSolver current = hotCold.getHotColdSolver();
+		HotColdSolver current = clue instanceof HotColdClue ? ((HotColdClue) clue).getHotColdSolver() : null;
 		if (current != this.solver)
 		{
-			reset();
 			this.solver = current;
+			this.unlikely.clear();
+			this.askedFor = null;
+			this.places.clear();
+			this.pending.clear();
+			this.feelTile = null;
+			this.playerBefore = null;
 		}
-		this.clue = hotCold;
-		Set<HotColdLocation> remaining = current.getPossibleLocations();
+		if (current == null)
+		{
+			return;
+		}
+		this.temperatures = ((HotColdClue) clue).isBeginner() ? HotColdTemperature.BEGINNER_HOT_COLD_TEMPERATURES
+			: HotColdTemperature.MASTER_HOT_COLD_TEMPERATURES;
 		WorldPoint last = current.getLastWorldPoint();
-		if (last == null && !carried.containsAll(device(hotCold)))
+		if (last == null && !carried.containsAll(device((HotColdClue) clue)))
 		{
 			// The device comes first, from Reldo or Jorral
 			this.feelTile = null;
-			this.askedCount = -1;
+			this.askedFor = null;
 			return;
 		}
 
 		WorldPoint player = client.getLocalPlayer().getWorldLocation();
 		boolean teleported = this.playerBefore != null && this.playerBefore.distanceTo2D(player) >= TELEPORT_DISTANCE;
 		this.playerBefore = player;
-		boolean newReading = remaining.size() != this.askedCount || !Objects.equals(last, this.askedLast);
+		List<Object> asking = Arrays.asList(current.getPossibleLocations().size(), last);
+		boolean newReading = !asking.equals(this.askedFor);
 		if (teleported && !newReading && this.feelTile != null && canFeelAt(player) && !player.equals(this.feelTile))
 		{
 			// Teleports land a few tiles off: feel there unless the tile is better by more than a step's worth
-			this.feelTile = HotColdPlanner.feelAt(remaining, last, Map.of(player, 0.0, this.feelTile, TICKS_PER_TILE),
-				temperatures(hotCold), List.copyOf(this.readings));
+			this.feelTile = feelAt(Map.of(player, 0.0, this.feelTile, TICKS_PER_TILE));
 		}
 		if (newReading || teleported && !player.equals(this.feelTile) && offRoutes(player))
 		{
-			this.askedCount = remaining.size();
-			this.askedLast = last;
+			this.askedFor = asking;
+			this.askedTick = client.getTickCount();
 			this.feelTile = null;
-			this.chosen = false;
-			askForRoutes(remaining);
+			this.places.clear();
+			this.pending.clear();
+			if (current.getPossibleLocations().size() > 1)
+			{
+				routeTargets(current.getPossibleLocations()).forEach(this::ask);
+			}
 		}
-		if (!this.pending.isEmpty() && client.getTickCount() - this.askedTick > QUERY_TICKS)
+		if (client.getTickCount() - this.askedTick > QUERY_TICKS)
 		{
 			this.pending.clear();
 		}
-		if (this.chosen || !this.pending.isEmpty())
+		if (this.feelTile == null && this.pending.isEmpty())
 		{
-			// The tile stays while the player goes to it: from each tile on the way another would score a little better
-			return;
+			// It stays while the player goes there: from each tile on the way another would score a little better
+			Map<WorldPoint, Double> tiles = new HashMap<>(this.places);
+			stepTiles(player).forEach(tile -> tiles.put(tile, tile.equals(player) ? 0.0 : 1.0));
+			this.feelTile = feelAt(tiles);
 		}
+	}
 
-		Map<WorldPoint, Double> tiles = new HashMap<>(this.places);
-		stepTiles(player).forEach(tile -> tiles.put(tile, tile.equals(player) ? 0.0 : 1.0));
-		this.feelTile = HotColdPlanner.feelAt(remaining, last, tiles, temperatures(hotCold), List.copyOf(this.readings));
-		// With no routes (no answer from Shortest Path), the tiles around the player are looked at again as they move
-		this.chosen = this.feelTile != null || !this.places.isEmpty();
+	private WorldPoint feelAt(Map<WorldPoint, Double> tiles)
+	{
+		Set<HotColdLocation> remaining = this.solver.getPossibleLocations();
+		Set<HotColdLocation> likely = Sets.difference(remaining, this.unlikely).immutableCopy();
+		return HotColdPlanner.feelAt(remaining, likely.isEmpty() ? remaining : likely, this.solver.getLastWorldPoint(), tiles,
+			this.temperatures);
 	}
 
 	/** Whether the routes don't go where the player landed: they start from the wrong place now. */
@@ -156,7 +170,7 @@ class HotColdHelper
 	}
 
 	/** Whether the tile is on the main map, where the hot/cold spots are; not in a cave, a house or an instance. */
-	static boolean onMainMap(WorldPoint tile)
+	private static boolean onMainMap(WorldPoint tile)
 	{
 		return tile.getY() < MAIN_MAP_TOP;
 	}
@@ -174,31 +188,27 @@ class HotColdHelper
 		return !this.pending.isEmpty();
 	}
 
+	/** Notes what the device says, the way RuneLite's clue plugin reads it. */
 	@Subscribe
 	public void onChatMessage(ChatMessage event)
 	{
-		if (event.getType() != ChatMessageType.GAMEMESSAGE && event.getType() != ChatMessageType.SPAM)
+		if (this.solver == null || event.getType() != ChatMessageType.GAMEMESSAGE && event.getType() != ChatMessageType.SPAM)
 		{
 			return;
 		}
-		if (this.clue != null && client.getLocalPlayer() != null)
-		{
-			recordReading(this.clue, event.getMessage(), client.getLocalPlayer().getWorldLocation());
-		}
-	}
-
-	/** Notes a device message for this clue, felt at this tile, the way RuneLite's clue plugin reads it. */
-	void recordReading(HotColdClue clue, String message, WorldPoint at)
-	{
-		HotColdTemperature temperature = HotColdTemperature.getFromTemperatureSet(temperatures(clue), message);
+		HotColdTemperature temperature = HotColdTemperature.getFromTemperatureSet(this.temperatures, event.getMessage());
 		if (temperature != null)
 		{
-			this.readings.add(new HotColdPlanner.Reading(WorldPoint.getMirrorPoint(at, true), temperature));
+			WorldPoint at = WorldPoint.getMirrorPoint(client.getLocalPlayer().getWorldLocation(), true);
+			Arrays.stream(HotColdLocation.values())
+				.filter(spot -> HotColdPlanner.temperatureAt(this.temperatures, spot, at) != temperature)
+				.forEach(this.unlikely::add);
 		}
 	}
 
 	/** Shortest Path's answer to one of the route queries. */
 	@Subscribe
+	@SuppressWarnings("unchecked")
 	public void onPluginMessage(PluginMessage event)
 	{
 		Map<String, Object> data = event.getData();
@@ -214,7 +224,7 @@ class HotColdHelper
 			ask(targets);
 			return;
 		}
-		addRoute(data.get("path"), data.get("transports"), data.get("cost"));
+		addRoute((List<WorldPoint>) data.get("path"), (Integer) data.get("cost"));
 	}
 
 	/**
@@ -222,56 +232,20 @@ class HotColdHelper
 	 * and each teleport's time (a minigame teleport's 24 ticks, say) but not which teleport took how long, so all that
 	 * time is counted from the first one on.
 	 */
-	void addRoute(Object path, Object transports, Object cost)
+	void addRoute(List<WorldPoint> path, @Nullable Integer cost)
 	{
-		if (!(path instanceof List))
+		int teleportTicks = 0;
+		for (int i = 0; i < path.size(); i++)
 		{
-			return;
-		}
-		List<?> points = (List<?>) path;
-		int firstLanding = firstLanding(points, transports);
-		int teleportTicks = cost instanceof Number ? Math.max(0, ((Number) cost).intValue() - (points.size() - 1)) : 0;
-		for (int i = 0; i < points.size(); i++)
-		{
-			if (points.get(i) instanceof WorldPoint && onMainMap((WorldPoint) points.get(i)))
+			if (i > 0 && path.get(i).distanceTo2D(path.get(i - 1)) >= TELEPORT_DISTANCE)
 			{
-				double ticks = i * TICKS_PER_TILE + (i >= firstLanding ? teleportTicks : 0);
-				this.places.merge((WorldPoint) points.get(i), ticks, Math::min);
+				teleportTicks = Math.max(0, cost - (path.size() - 1));
+			}
+			if (onMainMap(path.get(i)))
+			{
+				this.places.merge(path.get(i), i * TICKS_PER_TILE + teleportTicks, Math::min);
 			}
 		}
-	}
-
-	/** The index on the route of the first tile landed on after a transport moving the player far, or past its end. */
-	private static int firstLanding(List<?> points, Object transports)
-	{
-		int first = points.size();
-		if (transports instanceof Collection)
-		{
-			for (Object transport : (Collection<?>) transports)
-			{
-				Object origin = transport instanceof Map ? ((Map<?, ?>) transport).get("origin") : null;
-				Object destination = transport instanceof Map ? ((Map<?, ?>) transport).get("destination") : null;
-				if (origin instanceof WorldPoint && destination instanceof WorldPoint
-					&& ((WorldPoint) origin).distanceTo2D((WorldPoint) destination) >= TELEPORT_DISTANCE)
-				{
-					int landing = points.indexOf(destination);
-					first = landing < 0 ? first : Math.min(first, landing);
-				}
-			}
-		}
-		return first;
-	}
-
-	private void askForRoutes(Collection<HotColdLocation> remaining)
-	{
-		this.places.clear();
-		this.pending.clear();
-		if (remaining.size() <= 1)
-		{
-			return;
-		}
-		this.askedTick = client.getTickCount();
-		routeTargets(remaining).forEach(this::ask);
 	}
 
 	/**
@@ -340,25 +314,5 @@ class HotColdHelper
 	static Set<Integer> device(HotColdClue clue)
 	{
 		return Set.of(clue.isBeginner() ? ItemID.BEGINNER_DEVICE : ItemID.MASTER_DEVICE);
-	}
-
-	static Set<HotColdTemperature> temperatures(HotColdClue clue)
-	{
-		return clue.isBeginner() ? HotColdTemperature.BEGINNER_HOT_COLD_TEMPERATURES
-			: HotColdTemperature.MASTER_HOT_COLD_TEMPERATURES;
-	}
-
-	private void reset()
-	{
-		this.solver = null;
-		this.clue = null;
-		this.feelTile = null;
-		this.readings.clear();
-		this.places.clear();
-		this.pending.clear();
-		this.askedCount = -1;
-		this.askedLast = null;
-		this.chosen = false;
-		this.playerBefore = null;
 	}
 }

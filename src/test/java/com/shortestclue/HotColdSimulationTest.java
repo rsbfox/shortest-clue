@@ -144,11 +144,11 @@ public class HotColdSimulationTest
 			.filter(l -> l.getHotColdArea() != HotColdArea.WILDERNESS).findFirst().orElseThrow();
 		List<HotColdLocation> mixed = List.of(HotColdLocation.WILDERNESS_20, HotColdLocation.WILDERNESS_27, outside);
 		assertNull("spots outside are left: not into the Wilderness", feelAt(mixed, null, wildOnly));
-		assertEquals(List.of(outside), HotColdPlanner.outsideWildernessFirst(mixed));
+		assertEquals(List.of(outside), List.copyOf(HotColdPlanner.outsideWildernessFirst(mixed)));
 
 		List<HotColdLocation> wild = List.of(HotColdLocation.WILDERNESS_20, HotColdLocation.WILDERNESS_27);
 		assertNotNull("every spot left is in the Wilderness", feelAt(wild, null, wildOnly));
-		assertEquals(wild, HotColdPlanner.outsideWildernessFirst(wild));
+		assertEquals(wild, List.copyOf(HotColdPlanner.outsideWildernessFirst(wild)));
 	}
 
 	@Test
@@ -159,7 +159,12 @@ public class HotColdSimulationTest
 
 	private static WorldPoint feelAt(List<HotColdLocation> remaining, WorldPoint last, Map<WorldPoint, Double> places)
 	{
-		return HotColdPlanner.feelAt(remaining, last, places, HotColdTemperature.MASTER_HOT_COLD_TEMPERATURES, List.of());
+		return HotColdPlanner.feelAt(remaining, remaining, last, places, HotColdTemperature.MASTER_HOT_COLD_TEMPERATURES);
+	}
+
+	private static boolean allInWilderness(List<HotColdLocation> spots)
+	{
+		return spots.stream().allMatch(spot -> HotColdPlanner.inWilderness(spot.getWorldPoint()));
 	}
 
 	private static List<HotColdLocation> master()
@@ -189,12 +194,12 @@ public class HotColdSimulationTest
 		WorldPoint player = start;
 		WorldPoint last = null;
 		Set<WorldPoint> dugAt = new HashSet<>();
-		List<HotColdPlanner.Reading> readings = new ArrayList<>();
+		List<HotColdLocation> likely = new ArrayList<>(all);
 		Result result = new Result();
 		while (result.readings < 60)
 		{
 			Map<WorldPoint, Double> places = places(player, remaining, landings);
-			WorldPoint feelAt = HotColdPlanner.feelAt(remaining, last, places, temperatures, readings);
+			WorldPoint feelAt = HotColdPlanner.feelAt(remaining, likely.isEmpty() ? remaining : likely, last, places, temperatures);
 			if (remaining.size() == 1)
 			{
 				result.solved = true;
@@ -203,7 +208,7 @@ public class HotColdSimulationTest
 			if (feelAt != null)
 			{
 				assertTrue("into the Wilderness with spots elsewhere left",
-					HotColdPlanner.allInWilderness(remaining) || !HotColdPlanner.inWilderness(feelAt));
+					allInWilderness(remaining) || !HotColdPlanner.inWilderness(feelAt));
 				result.ticks += places.get(feelAt) + HotColdPlanner.READING_TICKS;
 				player = feelAt;
 			}
@@ -234,12 +239,13 @@ public class HotColdSimulationTest
 					break;
 				}
 			}
-			HotColdTemperature temperature = HotColdPlanner.temperatureAt(temperatures,
-				player.distanceTo2D(answer.getWorldPoint()));
-			HotColdTemperatureChange change = HotColdPlanner.change(answer.getWorldPoint(), player, last);
+			WorldPoint at = player;
+			HotColdTemperature temperature = HotColdPlanner.temperatureAt(temperatures, answer, at);
+			HotColdTemperatureChange change = HotColdPlanner.change(answer, at, last);
 			result.readings++;
-			readings.add(new HotColdPlanner.Reading(player, temperature));
-			remaining = HotColdPlanner.keep(remaining, player, last, temperature, change);
+			remaining = HotColdPlanner.keep(remaining, at, last, temperature, change);
+			likely.removeIf(spot -> HotColdPlanner.temperatureAt(temperatures, spot, at) != temperature);
+			likely.retainAll(remaining);
 			solver.signal(player, temperature, change);
 			assertEquals("the planner keeps what RuneLite's solver keeps", new HashSet<>(solver.getPossibleLocations()),
 				new HashSet<>(remaining));
@@ -267,7 +273,7 @@ public class HotColdSimulationTest
 		}
 		Map<WorldPoint, Integer> starts = new HashMap<>(landings);
 		starts.put(player, 0);
-		boolean wildernessOk = HotColdPlanner.allInWilderness(remaining);
+		boolean wildernessOk = allInWilderness(remaining);
 		remaining.stream().map(HotColdLocation::getHotColdArea).distinct().forEach(area ->
 		{
 			double soonest = Double.MAX_VALUE;

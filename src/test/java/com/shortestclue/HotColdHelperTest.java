@@ -60,15 +60,12 @@ public class HotColdHelperTest
 		WorldPoint step = new WorldPoint(3201, 3201, 0);
 		WorldPoint camelot = new WorldPoint(2757, 3477, 0);
 		WorldPoint door = new WorldPoint(2758, 3478, 0);
-		List<Map<String, Object>> transports = List.of(
-			Map.of("origin", step, "destination", camelot, "displayInfo", "Camelot Teleport"),
-			Map.of("origin", camelot, "destination", door, "displayInfo", "Open Door"));
 		// Three moves, and 4 ticks more for the teleport
-		helper.addRoute(List.of(start, step, camelot, door), transports, 7);
+		helper.addRoute(List.of(start, step, camelot, door), 7);
 		assertEquals(Map.of(start, 0.0, step, 0.5, camelot, 5.0, door, 5.5), field(helper, "places"));
 
 		// Another route gets to the door sooner
-		helper.addRoute(List.of(start, door), List.of(), 1);
+		helper.addRoute(List.of(start, door), 1);
 		assertEquals(0.5, ((Map<?, ?>) field(helper, "places")).get(door));
 	}
 
@@ -77,8 +74,7 @@ public class HotColdHelperTest
 	{
 		WorldPoint start = new WorldPoint(3200, 3200, 0);
 		WorldPoint house = new WorldPoint(1858, 7051, 0);
-		helper.addRoute(List.of(start, house), List.of(
-			Map.of("origin", start, "destination", house, "displayInfo", "D I Q")), 5);
+		helper.addRoute(List.of(start, house), 5);
 		assertEquals(Set.of(start), ((Map<?, ?>) field(helper, "places")).keySet());
 	}
 
@@ -158,8 +154,7 @@ public class HotColdHelperTest
 		WorldPoint falador = new WorldPoint(3000, 3400, 0);
 		for (String id : List.copyOf(asked))
 		{
-			answer(Map.of("id", id, "path", List.of(RELDO, falador, falador.dx(1)), "transports",
-				List.of(Map.of("origin", RELDO, "destination", falador)), "cost", 6));
+			answer(Map.of("id", id, "path", List.of(RELDO, falador, falador.dx(1)), "cost", 6));
 		}
 	}
 
@@ -220,8 +215,7 @@ public class HotColdHelperTest
 		WorldPoint[] feel = {new WorldPoint(3211, 3494, 0), new WorldPoint(3007, 3490, 0)};
 		for (WorldPoint at : feel)
 		{
-			solver.signal(at, HotColdPlanner.temperatureAt(HotColdTemperature.BEGINNER_HOT_COLD_TEMPERATURES,
-				at.distanceTo2D(answer.getWorldPoint())), null);
+			solver.signal(at, HotColdPlanner.temperatureAt(HotColdTemperature.BEGINNER_HOT_COLD_TEMPERATURES, answer, at), null);
 		}
 		assertEquals(Set.of(answer), solver.getPossibleLocations());
 		assertArrayEquals(new WorldPoint[]{answer.getWorldPoint()}, clue.getLocations(null));

@@ -279,13 +279,6 @@ public class ShortestCluePlugin extends Plugin
 			return;
 		}
 
-		if (clue instanceof HotColdClue && hotCold.waiting())
-		{
-			// A new path now would cancel Shortest Path's answers about the ways to the spots
-			clearPathIfOurs();
-			return;
-		}
-
 		final Set<WorldPoint> newDests;
 		try
 		{
@@ -306,7 +299,7 @@ public class ShortestCluePlugin extends Plugin
 
 		if (newDests.isEmpty())
 		{
-			// A clue with no known location doesn't keep the last clue's path up
+			// A clue with nowhere to go (yet) doesn't keep the last path up
 			clearPathIfOurs();
 			return;
 		}
@@ -341,7 +334,7 @@ public class ShortestCluePlugin extends Plugin
 		return StashUnits.tiles(unit);
 	}
 
-	/** Where the clue step goes now. */
+	/** Where the clue step goes now; empty when nowhere (yet). */
 	private Set<WorldPoint> destinations(ClueScroll clue, KillSteps.KillStep killStep, KeySteps.KeyStep keyStep,
 		Set<Integer> carried)
 	{
@@ -352,6 +345,11 @@ public class ShortestCluePlugin extends Plugin
 		}
 		if (clue instanceof HotColdClue)
 		{
+			if (hotCold.waiting())
+			{
+				// A path now would cancel Shortest Path's answers about the ways to the spots
+				return Set.of();
+			}
 			if (hotCold.feelTile() != null)
 			{
 				// The tile to feel the strange device on next; once no reading helps, the spots still possible
