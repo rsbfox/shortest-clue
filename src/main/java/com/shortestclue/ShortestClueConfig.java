@@ -24,7 +24,9 @@ public interface ShortestClueConfig extends Config
 	@ConfigItem(
 		keyName = "requireItems",
 		name = "Require items",
-		description = "Asks Shortest Path to bring items needed for the clue step, visiting a bank when necessary.",
+		description = "Asks Shortest Path to bring items needed for the<br>"
+			+ "clue step, visiting a bank or STASH unit when<br>"
+			+ "necessary. Off: paths straight to the clue step.",
 		position = 1
 	)
 	default boolean requireItems()
